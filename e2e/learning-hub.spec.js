@@ -56,12 +56,19 @@ test('labs recompute, reset, and expose their boundaries', async ({ page }) => {
 // Give each course its own timeout so catalogue growth cannot exhaust one shared budget.
 for(const course of learningCatalogue().filter(course=>course.id!=='java-fundamentals')) {
   test(`catalogue course ${course.id} exposes contextual practice and real anchors`, async ({ page }) => {
-    await page.goto(course.href);
+    const lessonPaths = new Set(course.lessons.map(lesson => lesson.href.split('#')[0]));
+    if (lessonPaths.size > 1) test.setTimeout(45_000 + 2_000 * lessonPaths.size);
+    let currentPath = course.href;
+    await page.goto(currentPath);
     for(const lesson of course.lessons) {
+      const [path, anchor] = lesson.href.split('#');
+      if (path !== currentPath) {
+        await page.goto(path, { waitUntil: 'domcontentloaded' });
+        currentPath = path;
+      }
       const section=page.getByRole('region',{name:`Practice ${lesson.title}`,exact:true});
       await expect(section).toBeAttached();
       await expect(section.getByRole('link',{name:'Practise this lesson with Tech Buddy →'})).toHaveAttribute('href',/buddyTopic=/);
-      const anchor=lesson.href.split('#')[1];
       if(anchor) await expect(page.locator(`[id="${anchor}"]`)).toHaveCount(1);
     }
   });

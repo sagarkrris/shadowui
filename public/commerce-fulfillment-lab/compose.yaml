@@ -1,0 +1,56 @@
+name: commerce-fulfillment-lab
+
+services:
+  fulfillment:
+    build: .
+    restart: on-failure
+    environment:
+      MICRONAUT_SERVER_HOST: 0.0.0.0
+      CHECKOUT_ORIGIN: http://orders:8080
+      FULFILLMENT_RABBIT_HOST: rabbitmq
+      DATASOURCES_DEFAULT_URL: jdbc:postgresql://fulfillment-db:5432/fulfillment
+    ports: ["127.0.0.1:8084:8084"]
+    networks: [checkout, fulfillment]
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      fulfillment-db: { condition: service_healthy }
+
+  rabbitmq:
+    image: rabbitmq:4.1-management
+    hostname: fulfillment-rabbit
+    environment:
+      RABBITMQ_DEFAULT_USER: fulfillment
+      RABBITMQ_DEFAULT_PASS: local-lab-only
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 4s
+      timeout: 5s
+      retries: 20
+    volumes: ["rabbit-data:/var/lib/rabbitmq"]
+    networks: [fulfillment]
+
+  fulfillment-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: fulfillment
+      POSTGRES_USER: fulfillment
+      POSTGRES_PASSWORD: local-lab-only
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "fulfillment", "-d", "fulfillment"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - fulfillment-data:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-fulfillment.sql:ro
+    networks: [fulfillment]
+
+networks:
+  checkout:
+    name: checkout-lab_default
+    external: true
+  fulfillment:
+
+volumes:
+  rabbit-data:
+  fulfillment-data:

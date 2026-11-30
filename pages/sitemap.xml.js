@@ -22,11 +22,16 @@ import { INTERVIEW_TOPICS, topicHref } from "../lib/interviewTopics.mjs";
 
 
 import { SPRING_COURSES, springCourseHref } from '../lib/springCourses.mjs';
+import { SPRING_PATH, SPRING_PATH_LESSONS, springPathLessonHref } from '../lib/springZeroToHero.mjs';
+import { COMMERCE_PROJECT_PATH } from '../lib/commerceProject.mjs';
+import { COMMERCE_TROUBLESHOOTING_PATH } from '../lib/commerceProjectDebugging.mjs';
 
 export default function Sitemap() { return null; }
 
 export function getServerSideProps({ res }) {
   const urls = [
+    ...[SPRING_PATH, COMMERCE_PROJECT_PATH, COMMERCE_TROUBLESHOOTING_PATH, ...SPRING_PATH_LESSONS.map(({ id }) => springPathLessonHref(id))]
+      .map(path => ({ loc: `${SITE_URL}${path}`, changefreq: 'monthly', priority: '0.8' })),
     ...['/hld', '/lld', ...DESIGN_PROBLEMS.map(designHref)].map(path => ({ loc: `${SITE_URL}${path}`, changefreq: 'monthly', priority: '0.8' })),
     ...["/learn", "/learn/ai-engineering", "/learn/hibernate", "/learn/hibernate/capstone", "/learn/micronaut", "/learn/micronaut/capstone", "/learn/java", "/learn/java/capstone", "/learn/spring/capstone", "/learn/spring/annotation-internals", ...SPRING_COURSES.map(({ id }) => springCourseHref(id)), "/labs", ...HUB_LABS.map(lab => `/labs/${lab.id}`), ...LEARNING_PATHS.filter(path => path.id !== "java-backend").map(path => `/learn/roadmaps/${path.id}`)].map(path => ({ loc: `${SITE_URL}${path}`, changefreq: "monthly", priority: "0.8" })),
     { loc: `${SITE_URL}/system-design/visual-guide`, changefreq: "monthly", priority: "0.8" },

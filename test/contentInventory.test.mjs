@@ -14,7 +14,7 @@ import { PRODUCT_CAPABILITIES, PRODUCT_IDENTITY } from '../lib/productIdentity.m
 test('registered inventory separates field notes, courses, collections and mirrored coding views', async () => {
   const { counts } = await contentInventory();
   assert.equal(counts.catalogEntries, learningCatalogue().length);
-  assert.equal(counts.courses, listTechBlogs().filter(course => course.format !== 'field-note').length + 4 + SPRING_COURSES.length);
+  assert.equal(counts.courses, listTechBlogs().filter(course => course.format !== 'field-note').length + 6 + SPRING_COURSES.length);
   assert.ok(counts.courses < counts.catalogEntries);
   assert.equal(counts.collections, 1);
   assert.equal(counts.codingProblems, listBlind75Problems().length);

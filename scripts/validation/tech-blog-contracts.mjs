@@ -30,6 +30,8 @@ export const JAVA_BLOG_FIXTURES = {
   'java-cursor-pagination': 'CursorPaginationExampleChecks',
   'java-retry-budgets': 'RetryBudgetExampleChecks',
   'java-conditional-writes': 'ConditionalWriteExampleChecks',
+  'java-kafka-offset-commits': 'KafkaOffsetExampleChecks',
+  'java-event-time-windows': 'EventTimeWindowExampleChecks',
   'java-ai-stream-cancellation': 'ModelStreamExampleChecks',
 };
 

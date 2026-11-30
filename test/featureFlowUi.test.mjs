@@ -162,8 +162,8 @@ test("prep report export and keyboard power mode are wired into the UI", () => {
   assert.match(insightsSource, /printPrepReport/);
   assert.match(insightsSource, /Save PDF/);
   assert.match(insightsSource, /Markdown/);
-  assert.match(indexSource, /Keyboard Power Mode/);
-  assert.match(indexSource, /handlePowerKeys/);
+  assert.match(indexSource, /addEventListener\("keydown", handlePowerKeys\)/);
+  assert.match(indexSource, /removeEventListener\("keydown", handlePowerKeys\)/);
   assert.match(indexSource, new RegExp('event\\.key === "/"'));
   assert.match(indexSource, /ctrlKey|metaKey/);
   assert.match(indexSource, /Export Session/);

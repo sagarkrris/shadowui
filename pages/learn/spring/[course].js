@@ -27,6 +27,7 @@ export default function SpringCourse({ course }) {
     <h1>{course.title}</h1>
     <p className={styles.lead}>{course.outcome}</p>
     <p>{course.prerequisites}</p>
+    <p><Link href="/learn/spring">Follow the complete Spring Zero to Hero roadmap</Link></p>
     <p>The labs use Java 21, Boot 4.0.0 and its managed Spring Framework 7 dependencies. The linked interview banks retain the Framework 6.2 and Boot 3.5 baselines. Use the lab’s pinned versions to reproduce its behavior locally.</p>
     <p><Link href="/learn/spring/capstone">Get the project and run the labs</Link></p>
     <p><Link href="/learn/spring/annotation-internals">Study annotation internals and transaction edge cases</Link></p>

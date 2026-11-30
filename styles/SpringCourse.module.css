@@ -1,0 +1,129 @@
+.intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: clamp(1.5rem, 4vw, 3rem);
+  align-items: center;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid #dadce0;
+}
+
+.photo {
+  margin: 0;
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 0.75rem;
+}
+
+.photo figcaption {
+  margin-top: 0.4rem;
+  color: #52615a;
+  font-size: 0.875rem;
+}
+
+.lessonList {
+  padding-left: 1.25rem;
+}
+
+.lessonList li {
+  margin-block: 0.65rem;
+}
+
+.lessonList span {
+  display: block;
+  color: #52615a;
+  font-size: 0.82rem;
+}
+
+.lesson {
+  max-width: 52rem;
+}
+
+.lesson > section {
+  margin-block: 2rem;
+}
+
+.flow {
+  margin: 1.5rem 0;
+  padding: 1rem;
+  border: 1px solid #bdd5c6;
+  border-radius: 0.75rem;
+  background: #f0f7f2;
+}
+
+.flow figcaption {
+  color: #164535;
+  font-weight: 700;
+}
+
+.flowSteps {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flowSteps li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0.7rem;
+  border: 1px solid #bdd5c6;
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.flowSteps li:not(:last-child)::after {
+  position: absolute;
+  inset-inline-end: -1.2rem;
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid #226347;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+.answer {
+  margin-inline: 0;
+  padding: 0.1rem 1rem;
+  border-left: 0.25rem solid #226347;
+  background: #f0f7f2;
+}
+
+.followUp {
+  padding: 0.75rem 1rem;
+  border: 1px solid #bdd5c6;
+  border-radius: 0.5rem;
+}
+
+.followUp summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+@media (max-width: 720px) {
+  .intro {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  .flowSteps {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr;
+  }
+
+  .flowSteps li:not(:last-child)::after {
+    inset-inline-start: 50%;
+    bottom: -1.15rem;
+    transform: translateX(-50%) rotate(135deg);
+  }
+}

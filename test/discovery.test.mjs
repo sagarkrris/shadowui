@@ -31,7 +31,10 @@ test('public index API supports read-only requests and contains no user notes or
   assert.equal(res.code, 200);
   assert.match(res.headers['Cache-Control'], /public/);
   assert.ok(res.body.items.length > 50);
-  assert.ok(!JSON.stringify(res.body).includes('starter'));
+  assert.ok(res.body.items.some(item => item.href === '/learn/spring/lessons/starter-and-conditions'));
+  for (const item of res.body.items) {
+    assert.deepEqual(Object.keys(item).sort(), ['category', 'description', 'href', 'title', 'type']);
+  }
   handler({ method: 'POST' }, res);
   assert.equal(res.code, 405);
   assert.equal(res.headers.Allow, 'GET');
