@@ -137,3 +137,20 @@ test("set 44 supports a mobile bookmark and navigation to the previous set", asy
   await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
     .getByRole("link", { name: "Set 44 →" })).toHaveAttribute("href", route);
 });
+
+test("set 45 follows set 44 across the month boundary and keeps its coding bookmark", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-01-set-45";
+  await page.goto("/senior-java-interview/daily/2026-11-30-set-44");
+  await page.getByRole("navigation", { name: "Practice sets", exact: true })
+    .getByRole("link", { name: "Set 45 →" }).click();
+  await expect(page).toHaveURL(new RegExp(`${route}$`));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Restart behavior and recovery evidence");
+
+  const fragment = "12-links-fail-one-at-a-time-during-an-incident-can-you-answer-all-connectivity-queries-without-rebuilding-the-graph-after-every-failure";
+  await page.goto(`${route}#${fragment}`);
+  await expect(page.locator("article h3:target")).toBeInViewport();
+  await expect(page.locator("article pre").last()).toContainText("Answers in incident order: yes, no, no.");
+  await expect(page.getByRole("navigation", { name: "Practice sets, bottom" })
+    .getByRole("link", { name: "← Set 44" })).toHaveAttribute("href", "/senior-java-interview/daily/2026-11-30-set-44");
+});
