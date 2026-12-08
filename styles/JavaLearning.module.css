@@ -1,0 +1,523 @@
+.progress {
+  display: grid;
+  gap: 8px;
+  max-width: 32rem;
+  color: #344054;
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.progress progress {
+  width: 100%;
+  height: 8px;
+  accent-color: #1967d2;
+}
+
+.progressStatus[role] {
+  margin: 0 0 16px;
+  color: #495466;
+  font-size: .875rem;
+}
+
+.progressStatus:not(:empty) {
+  margin-top: 8px;
+}
+
+.chapterGroup {
+  border: 1px solid #d6dfea;
+  border-radius: 12px;
+  margin-block: 12px;
+}
+
+.chapterGroup > summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px clamp(12px, 3vw, 22px);
+  border-radius: 11px;
+  color: #172b46;
+  line-height: 1.4;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chapterGroup > summary::-webkit-details-marker { display: none; }
+
+.chapterGroup > summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+.chapterGroup[open] > summary::before { transform: rotate(45deg); }
+.chapterGroup > summary:hover,
+.chapterGroup[open] > summary { background: #f0f5fc; }
+.chapterGroup[open] > summary {
+  border-radius: 11px 11px 0 0;
+  border-bottom: 1px solid #d6dfea;
+}
+
+.chapterCount {
+  color: #495466;
+  font-size: .8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.chapterGroup .groupDescription {
+  margin: 14px clamp(12px, 3vw, 22px) 0;
+  color: #495466;
+  font-size: .925rem;
+}
+
+.chapterList {
+  margin: 6px clamp(12px, 3vw, 22px) 0;
+  padding-inline-start: 34px;
+}
+
+.chapterList > li {
+  padding: 12px 0 12px 4px;
+}
+
+.chapterList > li + li { border-top: 1px solid #e1e7ef; }
+.chapterList > li::marker {
+  color: #556781;
+  font-size: .825rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chapterRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 20px;
+}
+
+.chapterHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+}
+
+.chapterLevel {
+  color: #495466;
+  font-size: .8rem;
+}
+
+.chapterLink {
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.chapterLink:hover, .chapterLink:focus-visible { text-decoration: underline; }
+.chapterRow .chapterDescription {
+  margin: 4px 0 0;
+  color: #495466;
+  font-size: .875rem;
+  line-height: 1.55;
+  max-width: 76ch;
+}
+
+.chapterRow .completion {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  min-height: 34px;
+  padding: 4px 9px;
+  margin: 0;
+  border: 1px solid #d6dfea;
+  border-radius: 6px;
+  color: #495466;
+  font-size: .8rem;
+  cursor: pointer;
+}
+
+.completion:has(input:checked) {
+  background: #edf5ff;
+  border-color: #a4bee5;
+  color: #174784;
+}
+
+.chapterRow .completion input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #1967d2;
+}
+
+.tutorial {
+  background: #fff;
+  color: #202124;
+  padding: clamp(18px, 3vw, 36px) clamp(16px, 4vw, 48px);
+  overflow-wrap: anywhere;
+}
+
+.tutorialArticle {
+  max-width: 1180px;
+  margin: 0 auto;
+  line-height: 1.65;
+}
+
+.sectionNav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px clamp(12px, 2.3vw, 25px);
+  max-width: 1180px;
+  padding-bottom: 12px;
+  margin: 0 auto 22px;
+  border-bottom: 1px solid #d6dfea;
+}
+
+.sectionNav a {
+  display: inline-block;
+  padding-block: 5px;
+  color: #174784;
+  font-size: .875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sectionNav a:hover, .sectionNav a:focus-visible { text-decoration: underline; }
+
+.articleHeader {
+  padding-bottom: 18px;
+  border-bottom: 1px solid #d6dfea;
+}
+
+.articleHeader nav, .articleByline {
+  color: #495466;
+  font-size: .8125rem;
+}
+
+.articleHeader a { color: #174784; }
+.chapterMeta {
+  margin-top: 18px;
+  color: #174784;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.articleHeader h1 {
+  margin: 6px 0 12px;
+  font-size: clamp(1.875rem, 4vw, 3rem);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+
+.articleSummary {
+  max-width: 70ch;
+  margin: 0 0 14px;
+  color: #344054;
+  font-size: clamp(1rem, 2vw, 1.125rem);
+}
+
+.articleByline, .articleActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.articleByline { justify-content: space-between; }
+.articleActions :is(a, button) {
+  padding: 5px 10px;
+  border: 1px solid #d6dfea;
+  border-radius: 5px;
+  background: #fff;
+  color: #174784;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.articleActions :is(a, button):hover { background: #edf5ff; }
+.chapterBody { min-width: 0; }
+.chapterBody h2 { line-height: 1.25; }
+.chapterBody p + p { margin-top: .8em; }
+.chapterBody :is(li + li, dd + dt) { margin-top: .3em; }
+
+.lessonSections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  margin-block: 22px;
+}
+
+.lessonSections section > h2 {
+  margin: 0 0 12px;
+  font-size: 1.45rem;
+  font-weight: 650;
+}
+
+.lessonSections > * { min-width: 0; }
+
+.lessonSections :is(ol, ul) { padding-inline-start: 24px; }
+
+.platformLayers {
+  margin: 16px 0;
+}
+
+.platformLayers div {
+  padding: 12px;
+  border: 1px solid #b4c9e2;
+  border-radius: 8px;
+  background: #edf5ff;
+}
+
+.platformLayers div div {
+  margin-top: 8px;
+  background: #f9fbff;
+}
+
+.platformLayers figcaption {
+  margin-top: 8px;
+  color: #495466;
+  font-size: .875rem;
+}
+
+.lessonSections .relatedList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.sidebar {
+  margin-block: 18px;
+  border: 1px solid #d6dfea;
+  border-radius: 10px;
+  color: #172b46;
+  background: #f8fafd;
+}
+
+.sidebar summary {
+  padding: 8px 12px;
+  font-size: .875rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.courseMenu > summary, .contents summary {
+  font-weight: 700;
+  background: #edf3fb;
+}
+
+.courseMenu > summary { border-radius: 9px 9px 0 0; }
+.contents summary { border-radius: 0 0 9px 9px; }
+.contents details[open] summary { border-radius: 0; }
+.courseGroup { border-block-start: 1px solid #e1e7ef; }
+.courseGroup[open] > summary { font-weight: 700; }
+.courseGroup ul {
+  margin: 0;
+  padding: 0 6px 6px 14px;
+  list-style: none;
+}
+
+.courseGroup a {
+  display: block;
+  padding: 5px 7px;
+  border-radius: 4px;
+  color: #344054;
+  font-size: .8125rem;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.courseGroup a:hover { text-decoration: underline; }
+.courseGroup a[aria-current="page"] {
+  background: #e2eeff;
+  color: #174784;
+  font-weight: 700;
+}
+
+.contents ul {
+  columns: 2 8rem;
+  column-gap: 14px;
+  margin: 8px 0 0;
+  padding: 0 12px 10px;
+  list-style: none;
+}
+
+.contents li { break-inside: avoid; }
+.contents a {
+  display: block;
+  padding: 5px 0;
+  color: #174784;
+  font-size: .925rem;
+  line-height: 1.45;
+  text-decoration: none;
+}
+
+.contents a:hover, .contents a:focus-visible { text-decoration: underline; }
+
+@media (min-width: 960px) {
+  .tutorialArticle {
+    display: grid;
+    grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+    column-gap: clamp(28px, 4vw, 56px);
+  }
+
+  .tutorialArticle > :not(.sidebar) { grid-column: 2; }
+
+  .sidebar {
+    position: sticky;
+    top: 16px;
+    grid-area: 1 / 1 / span 3;
+    align-self: start;
+    margin: 0;
+    max-height: calc(100dvh - 150px);
+    overflow-y: auto;
+  }
+
+  .contents ul { columns: auto; }
+}
+
+:is(.tutorial, .chapterBody) [id] { scroll-margin-top: 16px; }
+
+.platformComparison { margin: 30px 0; }
+.platformComparison table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: .925rem;
+}
+
+.platformComparison :is(th, td) {
+  padding: clamp(7px, 2vw, 12px);
+  border: 1px solid #d6dfea;
+  vertical-align: top;
+}
+
+.platformComparison thead { background: #edf5ff; color: #172b46; }
+.platformComparison tbody tr:nth-child(even) { background: #f5f8fc; }
+
+@media print {
+  .tutorialArticle { display: block; }
+  .sidebar, .sectionNav, .articleActions { display: none; }
+}
+
+:global([data-book-content]) :is(.sidebar, .sectionNav) { display: none; }
+
+.preparation {
+  margin-block: 24px;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid #d6dfea;
+  border-radius: 12px;
+  line-height: 1.55;
+}
+
+.preparation h2 { margin: 0; }
+.preparation .chapterPosition {
+  margin: 14px 0 6px;
+  color: #495466;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+
+.preparation .preparationIntro {
+  max-width: 76ch;
+  margin: 0;
+  color: #172b46;
+  font-size: 1.0625rem;
+}
+
+.releaseRequirement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-inline-start: 3px solid #1967d2;
+  border-radius: 4px;
+  background: #edf5ff;
+  color: #172b46;
+  font-size: .875rem;
+}
+
+.releaseRequirement:is([data-status="preview"], [data-status="incubator"]) {
+  border-color: #bd7c16;
+  background: #fff6e6;
+  color: #704507;
+}
+
+.preparation .prerequisite {
+  margin: 16px 0 6px;
+  color: #495466;
+}
+
+.preparation a {
+  color: #174784;
+  text-underline-offset: 3px;
+}
+
+.roadmapLink {
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.tutorial :global(#interview-answer) {
+  border: 1px solid #d6dfea;
+  border-inline-start: 4px solid #1967d2;
+  border-radius: 10px;
+  padding: clamp(14px, 3vw, 24px);
+  background: #f5f8fc;
+}
+
+.tutorial :global(#interview-answer) h2 { margin-top: 0; }
+
+.tutorial :global(#interview-follow-up) dd { margin: 4px 0 16px; }
+
+.references {
+  margin-block: 28px;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid #d6dfea;
+  border-radius: 12px;
+  background: #f5f8fc;
+}
+
+.references h2 { margin: 0; }
+
+.referenceList {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.referenceList a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid #d6dfea;
+  border-radius: 7px;
+  background: #fff;
+  color: #174784;
+  font-size: .9375rem;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.referenceList a:hover, .referenceList a:focus-visible {
+  background: #edf5ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 560px) {
+  .chapterRow { grid-template-columns: minmax(0, 1fr); }
+}

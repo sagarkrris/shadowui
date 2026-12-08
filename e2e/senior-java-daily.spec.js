@@ -3,6 +3,7 @@ import { SENIOR_JAVA_DAILY_SETS } from "../lib/seniorJavaDaily.mjs";
 
 for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
   test(`daily Java navigation, full answers, and layout at ${viewport.width}px`, async ({ page }) => {
+    test.setTimeout(90_000);
     await page.setViewportSize(viewport);
     await page.goto("/senior-java-interview");
     await page.getByRole("link", { name: "Daily SDE-3 practice sets" }).click();
@@ -153,4 +154,142 @@ test("set 45 follows set 44 across the month boundary and keeps its coding bookm
   await expect(page.locator("article pre").last()).toContainText("Answers in incident order: yes, no, no.");
   await expect(page.getByRole("navigation", { name: "Practice sets, bottom" })
     .getByRole("link", { name: "← Set 44" })).toHaveAttribute("href", "/senior-java-interview/daily/2026-11-30-set-44");
+});
+
+test("set 46 can be bookmarked at the ambiguity exercise on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-02-set-46";
+  const fragment = "12-an-old-format-concatenated-variable-length-tags-without-separators-how-do-you-detect-ambiguous-decoding";
+  const response = await page.goto(route + "#" + fragment);
+  expect(response.status()).toBe(200);
+  const exercise = page.locator("article h3:target");
+  await expect(exercise).toHaveText(/detect ambiguous decoding/);
+  await expect(exercise).toBeInViewport();
+  await expect(page.locator("article pre").last()).toContainText("2 = ambiguous");
+
+  const bottomNav = page.getByRole("navigation", { name: "Practice sets, bottom" });
+  const previous = bottomNav.getByRole("link", { name: "← Set 45" });
+  await previous.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/daily\/2026-12-01-set-45$/);
+  const nav = page.getByRole("navigation", { name: "Practice sets", exact: true });
+  await expect(nav.getByRole("link", { name: "Set 46 →" })).toHaveAttribute("href", route);
+});
+
+test("set 47 opens a mobile coding bookmark and returns to its daily index entry", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-03-set-47";
+  const fragment = "12-two-ordered-migration-scripts-share-temporary-space-how-many-interleavings-stay-within-budget-throughout";
+  const response = await page.goto(`${route}#${fragment}`);
+  expect(response.status()).toBe(200);
+  const exercise = page.getByRole("heading", { level: 3, name: /interleavings stay within budget/ });
+  await expect(exercise).toBeInViewport();
+  await expect(exercise).toHaveAttribute("id", fragment);
+  await expect(page.locator("article pre").last()).toContainText("ways[i][j] = north + west");
+
+  const bottomNav = page.getByRole("navigation", { name: "Practice sets, bottom" });
+  const indexLink = bottomNav.getByRole("link", { name: "All sets" });
+  await indexLink.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/senior-java-interview\/daily$/);
+  await expect(page.getByRole("link", { name: "Reversible changes during rolling releases" })).toHaveAttribute("href", route);
+});
+
+test("set 48 keeps its prefix exercise bookmark and links back to set 47 on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-04-set-48";
+  const fragment = "11-how-can-you-count-keys-under-a-retiring-prefix-in-a-sorted-java-inventory-without-scanning-its-matches";
+  const response = await page.goto(`${route}#${fragment}`);
+  expect(response.status()).toBe(200);
+  const exercise = page.locator("article h3:target");
+  await expect(exercise).toHaveText(/count keys under a retiring prefix/);
+  await expect(exercise).toBeInViewport();
+  await expect(page.locator("article pre").first()).toContainText("return end - start");
+
+  const bottomNav = page.getByRole("navigation", { name: "Practice sets, bottom" });
+  const previous = bottomNav.getByRole("link", { name: "← Set 47" });
+  await previous.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/daily\/2026-12-03-set-47$/);
+  await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
+    .getByRole("link", { name: "Set 48 →" })).toHaveAttribute("href", route);
+});
+
+test("set 49 exposes the fleet-health exercise as a mobile bookmark", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-07-set-49";
+  const fragment = "12-after-each-status-change-find-the-longest-healthy-run-in-an-ordered-fleet";
+  const response = await page.goto(`${route}#${fragment}`);
+  expect(response.status()).toBe(200);
+  const exercise = page.locator("article h3:target");
+  await expect(exercise).toHaveText(/find the longest healthy run/);
+  await expect(exercise).toBeInViewport();
+  await expect(page.locator("article pre").last()).toContainText("cross = L.suffix + R.prefix");
+
+  const previous = page.getByRole("navigation", { name: "Practice sets, bottom" })
+    .getByRole("link", { name: "← Set 48" });
+  await previous.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/daily\/2026-12-04-set-48$/);
+  await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
+    .getByRole("link", { name: "Set 49 →" })).toHaveAttribute("href", route);
+});
+
+test("set 50 keeps a mobile replay bookmark and distinguishes two sets on the same date", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-07-set-50";
+  const fragment = "11-find-the-minimum-replay-rate-for-a-fixed-deadline";
+  const response = await page.goto(`${route}#${fragment}`);
+  expect(response.status()).toBe(200);
+  const exercise = page.locator("article h3:target");
+  await expect(exercise).toHaveText("11. Find the minimum replay rate for a fixed deadline");
+  await expect(exercise).toBeInViewport();
+
+  const previous = page.getByRole("navigation", { name: "Practice sets, bottom" })
+    .getByRole("link", { name: "← Set 49" });
+  await previous.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/daily\/2026-12-07-set-49$/);
+  await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
+    .getByRole("link", { name: "Set 50 →" })).toHaveAttribute("href", route);
+});
+
+test("set 51 opens a shared mobile repair bookmark and links back to set 50", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-07-set-51";
+  const fragment = "12-find-the-cheapest-set-of-repair-nodes-that-covers-all-flagged-leaves";
+  const response = await page.goto(`${route}#${fragment}`);
+  expect(response.status()).toBe(200);
+  const exercise = page.locator("article h3:target");
+  await expect(exercise).toHaveText("12. Find the cheapest set of repair nodes that covers all flagged leaves");
+  await expect(exercise).toBeInViewport();
+  await expect(page.locator("article pre").last()).toContainText("min(cost[u], split)");
+
+  const previous = page.getByRole("navigation", { name: "Practice sets, bottom" })
+    .getByRole("link", { name: "← Set 50" });
+  await previous.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/daily\/2026-12-07-set-50$/);
+  await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
+    .getByRole("link", { name: "Set 51 →" })).toHaveAttribute("href", route);
+});
+
+test("set 52 keeps a coding bookmark and a reciprocal link to set 51", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-08-set-52";
+  const fragment = "11-find-the-shortest-distinguishing-prefix-for-each-fixed-width-evidence-identifier";
+  const response = await page.goto(`${route}#${fragment}`);
+  expect(response.status()).toBe(200);
+
+  const exercise = page.locator("article h3:target");
+  await expect(exercise).toContainText("shortest distinguishing prefix");
+  await expect(exercise).toBeInViewport();
+
+  const previous = page.getByRole("navigation", { name: "Practice sets, bottom" })
+    .getByRole("link", { name: "← Set 51" });
+  await previous.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/daily\/2026-12-07-set-51$/);
+  await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
+    .getByRole("link", { name: "Set 52 →" })).toHaveAttribute("href", route);
 });

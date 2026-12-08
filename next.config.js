@@ -11,6 +11,7 @@ const nextConfig = {
   },
   async redirects() {
     return [
+      { source: "/java/tutorial", destination: "/java/roadmap#chapter-checklist", permanent: true },
       // The literal Next route template was discovered by Google. Recover only
       // this obsolete placeholder; unknown real slugs must still return 404.
       { source: "/explain-log/\\[slug\\]", destination: "/explain-log", permanent: true },

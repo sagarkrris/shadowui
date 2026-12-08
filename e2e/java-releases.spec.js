@@ -14,7 +14,13 @@ for (const width of [375, 1366]) test(`Java release path distinguishes permanent
   }
   await expect(page.locator('#java-23')).toContainText('String templates were withdrawn');
   await page.locator('#java-26').getByRole('link', { name: 'Primitive patterns in Java 26', exact: true }).click();
-  await expect(page.locator('#start-here strong')).toHaveText('Preview lab — JDK 26 only');
+  const preparation = page.getByRole('region', { name: 'Chapter preparation' });
+  await expect(preparation).toContainText('Preview lab — JDK 26 only');
+  await expect(preparation.getByRole('link', { name: 'See the release path' })).toHaveAttribute('href', '/java/releases');
+  await expect(preparation.getByRole('link', { name: 'Java 26 migration and withdrawn previews' })).toHaveAttribute('href', '/java/tutorial/java-26-migration-and-withdrawn-previews');
+  await expect(preparation.getByRole('link', { name: 'See the complete chapter order and your progress' })).toHaveAttribute('href', '/java/roadmap#chapter-checklist');
+  expect(await preparation.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await preparation.screenshot({ path: test.info().outputPath(`chapter-preparation-${width}.png`) });
   await expect(page.getByRole('heading', { name: 'Compile the complete example', exact: true }).locator('..').locator('code')).toContainText('--release 26 --enable-preview');
   await expect(page.getByRole('heading', { name: 'Run the complete example', exact: true }).locator('..').locator('code')).toContainText('java --enable-preview');
   await page.locator('#diagram').scrollIntoViewIfNeeded();

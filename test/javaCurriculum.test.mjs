@@ -48,3 +48,16 @@ test('each chapter teaches an actual answer and a drawable example trace', () =>
     assert.doesNotMatch(lesson.exampleNote, /undefined/);
   }
 });
+
+test('every interview answer has an applied paragraph and an independent follow-up', () => {
+  for (const lesson of course) {
+    const [opening, applied] = lesson.interviewAnswer.split('\n\n');
+    assert.ok(opening && applied, lesson.title);
+    assert.ok(!lesson.interviewAnswer.includes(lesson.followUp), lesson.title);
+  }
+  const answer = title => course.find(lesson => lesson.title === title).interviewAnswer;
+  assert.match(answer('JDK vs JRE vs JVM'), /Java 17 bytecode.*Java 11.*--release 11/);
+  assert.match(answer('Access modifiers'), /enclosing top-level declaration.*nested classes/s);
+  assert.match(answer('Binary search'), /index 1.*O\(log n\) time.*O\(1\) extra space/);
+  assert.match(answer('Executors'), /twelve places.*ends the caller’s wait.*task cancellation/);
+});

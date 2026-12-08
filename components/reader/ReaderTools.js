@@ -26,7 +26,7 @@ export default function ReaderTools({ path }) {
     if (!title) return;
     const hosts = [];
     const hostAfter = element => { const host = document.createElement("div"); host.className = "reader-controls-host"; element.after(host); hosts.push(host); return host; };
-    const toolbar = hostAfter(title.closest("header") || title);
+    const toolbar = hostAfter(main.querySelector("[data-reader-tools-anchor]") || title.closest("header") || title);
     const usedIds = new Set([...main.querySelectorAll("[id]")].map(element => element.id));
     const assignedIds = [];
     // Interactive content is indexed through its persistent parent heading.

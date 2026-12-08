@@ -14,7 +14,7 @@ test('roadmap resumes the earliest unfinished activity and preserves old chapter
   await expect(page.getByRole('link', { name: 'Continue: Java foundations · Build →' })).toHaveAttribute('href', '/build/inverted-index');
   await page.getByRole('checkbox', { name: 'Completed Java foundations: Learn', exact: true }).uncheck();
   await expect(page.getByRole('link', { name: 'Continue: Java foundations · Learn →' })).toBeVisible();
-  await page.getByText('Core Java ·', { exact: false }).click();
+  await page.locator('summary').filter({ has: page.getByText('Core Java', { exact: true }) }).click();
   await expect(page.getByRole('checkbox', { name: 'JDK vs JRE vs JVM complete', exact: true })).toBeChecked();
 });
 test('blocked storage keeps the roadmap usable and reports unsaved progress', async ({ page }) => {
