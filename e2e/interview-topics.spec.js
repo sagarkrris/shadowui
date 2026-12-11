@@ -74,6 +74,57 @@ test('topic index, public search and sitemap discover every topic while retainin
   for (const topic of INTERVIEW_TOPICS) expect(items.some(item => item.href === topicHref(topic.slug))).toBe(true);
 });
 
+test('Java senior practice supports search, answer disclosure and stable bookmarks on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/senior-java-interview/topics/java');
+  const stage = page.getByLabel('Learning stage', { exact: true });
+  const search = page.getByLabel('Search questions and answers', { exact: true });
+  await search.fill('trimToSize');
+  await expect(page.getByRole('status')).toContainText(/1 of \d+ senior scenarios shown/);
+  await stage.selectOption('foundations');
+  await expect(page.getByRole('heading', { name: 'Senior practice', exact: true })).toHaveCount(0);
+  await stage.selectOption('senior-practice');
+  const scenario = page.locator('section[aria-labelledby="java-senior-collection-allocation-and-trimming"]');
+  await expect(scenario.getByText('Say aloud:', { exact: true })).toBeVisible();
+  await scenario.getByText('Mechanism, example and verification', { exact: true }).click();
+  await expect(scenario.getByText('How to verify:', { exact: true })).toBeVisible();
+  await scenario.getByText('Answered follow-up', { exact: true }).click();
+  await expect(scenario.getByRole('heading', { name: 'Should you call trimToSize after each batch?' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await scenario.getByRole('link', { name: /^Bookmark:/ }).click();
+  await page.reload();
+  await expect(scenario.getByRole('heading', { level: 3 })).toBeInViewport();
+  await expect(page.locator('[data-interview-question]')).toHaveCount(INTERVIEW_TOPICS.find(topic => topic.slug === 'java').count);
+});
+
+test('Java AI topics link to RAG foundations and filter to six production scenarios', async ({ page }) => {
+  await page.goto('/senior-java-interview/topics/java');
+  await page.getByRole('link', { name: 'AI-assisted Java development', exact: true }).click();
+  await expect(page).toHaveURL(/#java-251$/);
+  await expect(page.locator('#java-251')).toContainText('retrieval-augmented generation');
+  await page.getByLabel('Learning stage', { exact: true }).selectOption('senior-practice');
+  await page.getByLabel('Search questions and answers', { exact: true }).fill('AI-assisted Java development');
+  const practice = page.getByRole('region', { name: 'Senior practice', exact: true });
+  await expect(practice.getByRole('heading', { level: 3 })).toHaveCount(6);
+  await expect(page.locator('[data-interview-question]')).toHaveCount(0);
+});
+
+test('the Java topic links to a downloadable RAG and Codex lab on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/senior-java-interview/topics/java');
+  const title = 'Build a Java RAG feature and review it with Codex';
+  await page.getByRole('link', { name: title, exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await page.getByText('Run the existing project and the offline RAG examples', { exact: true }).click();
+  await expect(page.locator('pre').filter({ hasText: "sh run.sh 'unmatchedword'" })).toBeVisible();
+  await page.getByText('Inspect the skill, plugin manifest, and local marketplace', { exact: true }).click();
+  await expect(page.locator('pre').filter({ hasText: 'marketplace/plugins/java-rag-tools/plugin.json' })).toBeVisible();
+  const receive = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download the Java RAG and Codex lab', exact: true }).click();
+  expect((await receive).suggestedFilename()).toBe('java-rag-codex-lab.zip');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+});
+
 test('topic reader Book Mode preserves answers and returns to the active question', async ({ page }) => {
   await page.goto('/senior-java-interview/topics/spring-framework#spring-framework-101');
   await expect(page.locator('#spring-framework-101')).toBeInViewport();

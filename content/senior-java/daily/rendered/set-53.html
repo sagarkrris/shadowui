@@ -1,0 +1,191 @@
+<p><strong>Set 53 · 9 December 2026 · S53-Q01–S53-Q12</strong></p>
+
+<p>Assume Java 21, Spring Boot 3.5, Hibernate ORM 6.6, PostgreSQL 17, and the Kafka 4.0 Java client. The scenarios and figures are illustrative. A reopened decision may need a different correction for each audience that relied on the original.</p>
+<h3 id="1-why-did-merging-two-java-stringjoiners-leave-mixed-separators-in-a-correction-summary">1. Why did merging two Java StringJoiners leave mixed separators in a correction summary?</h3>
+
+<p><strong>Say aloud:</strong> “A StringJoiner builds text from elements separated by a delimiter, with optional text around the whole result. Its merge operation adds the other joiner&#39;s inner text as one element. It drops the other joiner&#39;s prefix and suffix, but it keeps the separators already present inside that text. That is useful when a group is deliberately one item. For a flat correction summary, I would keep a list of the underlying audience labels until formatting and join that list once with the final delimiter. If I inherit only a rendered summary, I would recover the labels from the original data. Splitting on punctuation is ambiguous when a label itself can contain that punctuation. This choice keeps presentation rules out of the data used for dispatch.”</p>
+
+<p><strong>Example:</strong> A receiver containing <code>Ops</code> uses <code>&quot; | &quot;</code>. The donor renders <code>[East, West]</code>. Merging yields <code>Ops | East, West</code>. Joining the three labels with the receiver&#39;s delimiter yields <code>Ops | East | West</code>.</p>
+
+<p><strong>Deep dive / verification:</strong> Test an empty donor, a donor with one empty element, and a label containing a delimiter. An empty donor contributes nothing. A joiner with an added empty element counts as nonempty. Joining the original labels costs time proportional to the number of labels plus the output length. Keep a structured representation for machine consumers.</p>
+
+<p><strong>Follow-ups:</strong> When is a mixed separator intentional? When group membership is part of the display, a group may be rendered as one item inside an outer list. Give the two levels visibly different semantics.</p>
+
+<p><strong>Primary reference:</strong> <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/StringJoiner.html#merge(java.util.StringJoiner)">Java 21 StringJoiner.merge</a>.</p>
+
+<hr>
+<h3 id="2-two-threads-need-to-upgrade-a-read-lock-before-issuing-a-local-correction-what-happens-when-conversion-fails">2. Two threads need to upgrade a read lock before issuing a local correction. What happens when conversion fails?</h3>
+
+<p><strong>Say aloud:</strong> “A read lock allows several readers, while a write lock grants exclusive access. With StampedLock, tryConvertToWriteLock can atomically upgrade a valid read lock when no other reader prevents it. A zero return means conversion failed and I still hold my read lock. I would keep the old stamp until I know the outcome. On failure, I release the read lock, acquire the write lock, and check the correction condition again. Another thread could have updated the state during that gap. On success, I keep the new write stamp and release that stamp once. For a path that usually writes, I would take a write lock immediately. That simplifies the lifecycle and avoids the conversion and retry path.”</p>
+
+<p><strong>Example:</strong> Both threads read <code>issuedRevision = 7</code> and want to install revision 8. If both must release their read locks, the second writer rechecks under the write lock and sees that revision 8 already exists.</p>
+
+<p><strong>Deep dive / verification:</strong> Hold two read stamps to force a zero result and assert that each original stamp can still be released. Exercise the sole-reader success path and coordinate a state change in the release/reacquire gap. Avoid blocking for a write lock while retaining your read lock. This protects local in-memory state. Cross-process issuance needs a durable concurrency contract.</p>
+
+<p><strong>Follow-ups:</strong> Can the winner call a helper that reacquires the same lock? Avoid that. StampedLock is non-reentrant, so the helper should assume the lock is already held or run after release.</p>
+
+<p><strong>Primary reference:</strong> <a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/StampedLock.html#tryConvertToWriteLock(long)">Java 21 StampedLock conversion</a>.</p>
+
+<hr>
+<h3 id="3-how-would-you-turn-on-temporary-gc-diagnostics-for-one-running-correction-worker">3. How would you turn on temporary GC diagnostics for one running correction worker?</h3>
+
+<p><strong>Say aloud:</strong> “HotSpot unified logging lets me select JVM events by tag, choose a detail level, and direct them to an output. I would verify the specific worker process and inspect its current settings with jcmd. For a live latency incident, I would enable a narrow garbage-collection selection on a dedicated rotating file, record when it starts, and correlate it with queue and request measurements for the same worker. At the end I would turn off that output while preserving the worker&#39;s other logs. Runtime logging starts collecting from the configuration change onward, so it cannot reconstruct the earlier incident. If pauses fail to line up with the slowdown, I would investigate queue pressure or downstream waits before attributing the incident to garbage collection.”</p>
+
+<p><strong>Example:</strong> After checking <code>jcmd PID help VM.log</code>, inspect with <code>jcmd PID VM.log list</code>. The temporary output can select <code>gc*=debug</code> with <code>filecount=3,filesize=10M</code>. Use a known writable location and verify selection, rotation, and reversion on the same JDK build.</p>
+
+<p><strong>Deep dive / verification:</strong> Compare a representative worker with logging enabled and disabled. Detail can consume CPU and I/O even when rotation limits the retained files. Check effective process identity and attachment permissions. The global <code>disable</code> option clears logging configuration, so leave it alone when removing a single output.</p>
+
+<p><strong>Follow-ups:</strong> Could you enable these diagnostics before a restart-driven incident? Yes. Use startup <code>-Xlog</code> settings to capture events from the new process&#39;s startup.</p>
+
+<p><strong>Primary references:</strong> <a href="https://docs.oracle.com/en/java/javase/21/docs/specs/man/jcmd.html">JDK 21 jcmd</a> and <a href="https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html#enable-logging-with-the-jvm-unified-logging-framework">JDK 21 unified logging</a>.</p>
+
+<hr>
+<h3 id="4-why-did-spring-boot-stop-auto-configuring-a-correction-sender-after-a-second-transport-bean-appeared">4. Why did Spring Boot stop auto-configuring a correction sender after a second transport bean appeared?</h3>
+
+<p><strong>Say aloud:</strong> “Spring Boot auto-configuration supplies beans when their conditions match. A bean is an object managed by the Spring container. ConditionalOnSingleCandidate asks whether there is a single qualifying choice of a type among the bean definitions processed so far. A second eligible transport can make the choice ambiguous. A single primary candidate can resolve that ambiguity, but I would use that only if the transport really is the application-wide default. For two audiences with different transport contracts, I would wire them explicitly and make the routing policy choose between the named transports. Then I would inspect the condition report and test the configuration with zero, one, and two candidates. I would also verify ordering if another auto-configuration creates the transport beans.”</p>
+
+<p><strong>Example:</strong> One <code>CorrectionTransport</code> bean enables the optional sender. Adding a second ordinary candidate with no primary disables that auto-configured sender. Explicit audience routing should use named or qualified dependencies.</p>
+
+<p><strong>Deep dive / verification:</strong> Use a Spring Boot context test with the transport-producing auto-configuration processed before the sender condition. Assert bean presence and the actual routed destination. A blanket primary designation can quietly change other injections. If delivery is required, test startup failure when the expected audience has no configured path.</p>
+
+<p><strong>Follow-ups:</strong> Would ConditionalOnBean solve this? It checks for presence. With two transports, a subsequent unqualified injection can still be ambiguous.</p>
+
+<p><strong>Primary reference:</strong> <a href="https://docs.spring.io/spring-boot/3.5/api/java/org/springframework/boot/autoconfigure/condition/ConditionalOnSingleCandidate.html">Spring Boot 3.5 ConditionalOnSingleCandidate</a>.</p>
+
+<hr>
+<h3 id="5-a-hibernate-receipt-object-shows-the-new-timestamp-in-memory-but-a-fresh-transaction-sees-the-original-why">5. A Hibernate receipt object shows the new timestamp in memory, but a fresh transaction sees the original. Why?</h3>
+
+<p><strong>Say aloud:</strong> “Hibernate&#39;s Immutable annotation can mark an entity as read-only for ordinary state synchronization. Dirty checking is the process of detecting changes to managed objects and turning them into database updates. Hibernate skips that work for an immutable entity. Java can still run a setter, so inspecting the same object can give a misleading impression that the receipt changed. I would give the receipt an API that reflects its intended immutability and insert a new receipt when there is new evidence. The new row should identify the relevant delivery attempt and its audience. I would verify the original and new rows from a fresh transaction. If several writers share the database, I would enforce any required append-only rule there too.”</p>
+
+<p><strong>Example:</strong> Changing a managed <code>@Immutable</code> receipt timestamp from 10:00 to 11:00 leaves that row unchanged. Inserting a separate attempt receipt records the 11:00 observation while keeping both pieces of evidence available.</p>
+
+<p><strong>Deep dive / verification:</strong> Compare emitted SQL and reload through a fresh persistence context after commit. Hibernate can save snapshot allocations on the immutable entity. Its mapping does not supply database-wide protection from other write paths. Keep any mutable delivery status in a separate model with explicit update rules.</p>
+
+<p><strong>Follow-ups:</strong> Does annotating a collection have the same runtime behavior? No. Hibernate documents an exception when a mapped immutable collection is modified, while ordinary in-memory changes to an immutable entity are ignored during state synchronization.</p>
+
+<p><strong>Primary reference:</strong> <a href="https://docs.hibernate.org/orm/6.6/javadocs/org/hibernate/annotations/Immutable.html">Hibernate ORM 6.6 Immutable</a>.</p>
+
+<hr>
+<h3 id="6-a-dashboard-shows-two-null-audience-rows-how-do-you-tell-an-unclassified-delivery-from-a-grand-total">6. A dashboard shows two NULL audience rows. How do you tell an unclassified delivery from a grand total?</h3>
+
+<p><strong>Say aloud:</strong> “A grouping set tells SQL which columns define one level of aggregation. I can request one count per audience and a grand total in the same query. PostgreSQL puts null in the audience column of the total because that column is absent from the grand-total grouping set. A real unclassified audience can also be null. I would return GROUPING(audience) as a separate field so the client can distinguish the two rows before it assigns display labels. I would also define the input grain, meaning what one row represents. If the goal is to count deliveries, joining a delivery to several attempt rows before grouping can inflate both the audience counts and the total.”</p>
+
+<p><strong>Example:</strong> For two classified deliveries and one NULL audience, the unclassified row is <code>(NULL, 0, 1)</code> and the total is <code>(NULL, 1, 3)</code>.</p>
+
+<pre><code class="sql">-- Contextual PostgreSQL query
+SELECT audience,
+       GROUPING(audience),
+       count(*)
+FROM scoped_deliveries
+GROUP BY GROUPING SETS
+    ((audience), ());
+</code></pre>
+
+<p><strong>Deep dive / verification:</strong> Test real NULLs, empty input, and duplicate attempt rows. Here <code>scoped_deliveries</code> represents one row per delivery for one tenant and revision. The empty grouping set still supplies a total row for empty input, where count is zero. Inspect the query plan for memory and scan cost with realistic cardinalities.</p>
+
+<p><strong>Follow-ups:</strong> Can you use COALESCE to label NULL as “unclassified”? Apply GROUPING first. COALESCE by itself labels the total as unclassified too.</p>
+
+<p><strong>Primary references:</strong> <a href="https://www.postgresql.org/docs/17/queries-table-expressions.html#QUERIES-GROUPING-SETS">PostgreSQL 17 grouping sets</a> and <a href="https://www.postgresql.org/docs/17/functions-aggregate.html">grouping operations</a>.</p>
+
+<hr>
+<h3 id="7-a-kafka-producer-interceptor-throws-while-adding-a-required-correction-header-can-the-record-still-be-sent">7. A Kafka producer interceptor throws while adding a required correction header. Can the record still be sent?</h3>
+
+<p><strong>Say aloud:</strong> “A producer interceptor is a Kafka client hook that can inspect or transform a record before serialization and partition selection. An exception in onSend is logged, and Kafka can continue with the record from the last successful interceptor or with the caller&#39;s original record. I would therefore construct and validate the required correction identity before calling send. I would put tenant scope and correction identity in the application&#39;s versioned contract and have the consumer reject missing required fields through a defined handling path. An interceptor is a reasonable place for optional telemetry. I would test failures with the interceptor installed and read the actual records back. A successful producer result cannot tell me that the required header made it into the record.”</p>
+
+<p><strong>Example:</strong> An interceptor intended to attach <code>correction-id</code> throws. A producer send can still succeed. The first-line validator should reject the incomplete record before submission, even when interceptors are disabled.</p>
+
+<p><strong>Deep dive / verification:</strong> Exercise a thrown interceptor, multiple interceptors, telemetry without its destination, and a producer success followed by a downstream contract rejection. Treat downstream schema conformance and application of the correction as separate evidence. Avoid rewriting routing keys in optional middleware since it can change partition selection when no partition is specified.</p>
+
+<p><strong>Follow-ups:</strong> Can an acknowledgment interceptor replace application handling of send results? Use the send result or callback for producer outcomes. Interceptor failures do not propagate to the application. Consumer application of the correction requires separate evidence.</p>
+
+<p><strong>Primary reference:</strong> <a href="https://kafka.apache.org/40/javadoc/org/apache/kafka/clients/producer/ProducerInterceptor.html">Kafka 4.0 ProducerInterceptor</a>.</p>
+
+<hr>
+<h3 id="8-an-old-eligibility-decision-reaches-a-downstream-workflow-during-impact-discovery-how-do-you-find-every-affected-action">8. An old eligibility decision reaches a downstream workflow during impact discovery. How do you find every affected action?</h3>
+
+<p><strong>Say aloud:</strong> “I would define affected work as actions executed using the withdrawn decision, including actions that were already queued when we reopened it. I would make each downstream system record the decision revision in the same local transaction as its action when possible. On reopening, I would establish a cutover at the action boundary so new work uses the replacement revision or waits. Then I would reconcile each downstream action log through a checkpoint that covers any old-revision work still permitted to finish. A one-time query at reopen can miss an in-flight action. I would keep audience-specific correction tasks for the resulting actions and make any destination that cannot account for its work explicitly unresolved. That gives operations a finite, explainable closure condition.”</p>
+
+<p><strong>Example:</strong> Billing has already applied a fee. Fulfillment has a pending release. Trace both to revision 7, cancel the pending release if it has not acted, and plan a separate billing adjustment if policy requires one.</p>
+
+<p><strong>Deep dive / verification:</strong> Exercise a worker completing during discovery, a replay of old queued work, and a destination whose receipt feed lags its action commit. A checkpoint is a reported position through which actions are accounted for. It is useful only with a defined cutover and reliable logging. Human actions and external effects may require separate evidence.</p>
+
+<p><strong>Follow-ups:</strong> What if one legacy destination cannot enforce the cutover? Pause or isolate its outstanding path where possible and reconcile its authoritative records. Escalate any uncovered time range explicitly.</p>
+
+<hr>
+<h3 id="9-how-do-you-keep-an-audience-specific-correction-from-revealing-the-original-restricted-explanation">9. How do you keep an audience-specific correction from revealing the original restricted explanation?</h3>
+
+<p><strong>Say aloud:</strong> “I would treat the correction as a new disclosure decision. The recipient may be entitled to the updated outcome without being cleared to see the original reasoning or internal notes. I would build each audience&#39;s payload from an explicit allowlist of fields and authorize access using trusted tenant and audience membership. A reference to the old decision should be scoped so the service can resolve the history internally, while opening the original still enforces its own policy. I would also apply the audience contract to templates, attachments, and retry payloads. The test I care about is the complete serialized message. I would verify that a reason added to the internal record never appears in the partner version just because someone adds a new field.”</p>
+
+<p><strong>Example:</strong> A partner receives a case reference, a corrected eligibility outcome, and an effective time. An internal reviewer also gets the review rationale. Generate both from explicit payload types.</p>
+
+<p><strong>Deep dive / verification:</strong> Test mixed tenant/audience inputs, withdrawn membership, a new sensitive field, and access via the old-decision reference. Treat free text and attachment metadata as part of the disclosure boundary. If publication and entitlement changes can race, define which system owns the final authorization decision and how it handles uncertain entitlement.</p>
+
+<p><strong>Follow-ups:</strong> Is checking the audience in the request body enough? The body expresses intent. Match it against the authenticated caller&#39;s authorized audience and the tenant-scoped record.</p>
+
+<p><strong>Primary reference:</strong> <a href="https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html">OWASP Authorization Cheat Sheet</a>.</p>
+
+<hr>
+<h3 id="10-two-hundred-sampled-reads-show-the-corrected-decision-what-does-that-establish-about-propagation">10. Two hundred sampled reads show the corrected decision. What does that establish about propagation?</h3>
+
+<p><strong>Say aloud:</strong> “I would first ask how the reads were sampled and which user paths they covered. If they are independent draws from a stable target distribution, with a consistent way to detect a stale read, zero stale reads in two hundred trials gives a one-sided ninety-five percent upper bound of about one point five percent on the stale-read rate. I get that by finding the rate at which the chance of seeing zero failures would be five percent. I would use that result as a statistical check, then separately verify mandatory audiences and known copies. Repeatedly querying one warmed cache gives much weaker evidence about other audiences. If closure requires every mandatory destination to apply the revision, I would require evidence from each destination.”</p>
+
+<p><strong>Example:</strong> At a 1% stale rate, the chance of seeing zero stale reads in 200 independent trials is about 13.4%. Zero failures therefore do not establish a rate below 1% at 95% confidence under this model.</p>
+
+<p><strong>Deep dive / verification:</strong> Solve <code>(1 - p)^n = 0.05</code> for <code>p</code>. The result for <code>n = 200</code> is about 1.49%. Group checks by tenant or serving path where pooled sampling masks a small audience. Probe the canonical trace, cached reads, and any exported copies that are in scope. A finite inventory can be reconciled exhaustively instead.</p>
+
+<p><strong>Follow-ups:</strong> How many independent clean reads make the same upper bound less than 1%? At least 299. Choose the sampling plan and threshold before collecting the evidence.</p>
+
+<p><strong>Primary reference:</strong> <a href="https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm">NIST binomial proportion intervals</a>.</p>
+
+<hr>
+<h3 id="11-find-every-time-span-when-exactly-one-of-two-audiences-was-serving-a-stale-decision">11. Find every time span when exactly one of two audiences was serving a stale decision</h3>
+
+<p><strong>Say aloud:</strong> “I would treat each delivery window as a half-open interval. It includes its start and excludes its end, so touching endpoints do not create time overlap. For each audience, I would record a plus one at each start and a minus one at each end. I would sort those events and apply all changes at a timestamp together. The two active counts then describe the span up to the next timestamp. I would emit that span when exactly one count is positive, joining neighboring output spans because the question asks only whether one audience was stale. Counts handle overlapping windows within the same audience. Sorting costs O(n log n) time for n input intervals, and the event list takes O(n) space.”</p>
+
+<p><strong>Example:</strong> A has <code>[1,4)</code> and <code>[2,5)</code>. B has <code>[3,6)</code>. The result is <code>[1,3)</code> and <code>[5,6)</code>. If you need to report which audience was stale, retain its label and merge only adjacent spans with the same label.</p>
+
+<pre><code class="text"># Sum each audience&#39;s deltas
+# at each time before scanning.
+a = b = 0
+for each consecutive pair t, u:
+    a += deltaA[t]
+    b += deltaB[t]
+    if (a &gt; 0) != (b &gt; 0):
+        append or merge [t, u)
+</code></pre>
+
+<p><strong>Deep dive / verification:</strong> Reject reversed intervals and ignore empty ones, or allow their equal-time events to cancel. Use an ordered timestamp comparison without subtraction. Test touching endpoints, overlapping windows from the same audience, duplicate intervals, switches at the same instant, and no intervals. Compare against direct coverage counts on small integer timelines.</p>
+
+<p><strong>Follow-ups:</strong> Why not flip an audience&#39;s boolean at each endpoint? Overlapping windows from the same audience would flip true coverage off prematurely. The count tracks how many are still active.</p>
+
+<hr>
+<h3 id="12-find-the-fewest-insertions-and-deletions-to-turn-an-old-checklist-into-its-corrected-version">12. Find the fewest insertions and deletions to turn an old checklist into its corrected version</h3>
+
+<p><strong>Say aloud:</strong> “A subsequence keeps items in their original order while allowing gaps. With only single-item insertions and deletions, the items we keep must form a common subsequence of both checklists. I would find the length of the longest such subsequence with dynamic programming, which solves the problem for increasing pairs of prefixes. If the last items match, I can keep that pair and add one to the optimum for both shorter prefixes. Otherwise, I take the better result from dropping one tail or the other. If the list lengths are m and n and the best shared length is L, the minimum edits are m plus n minus twice L. I would retain the table if the caller also needs the edit script.”</p>
+
+<p><strong>Example:</strong> From <code>[review, hold, review]</code> to <code>[review, publish, review]</code>, retain the two review occurrences, delete hold, and insert publish. The minimum is two edits. Matching compares item codes, which may repeat.</p>
+
+<pre><code class="text"># dp starts with zeroes.
+for i = 1 through m:
+    for j = 1 through n:
+        x = old[i - 1]
+        y = corrected[j - 1]
+        if x equals y:
+            keep = dp[i-1][j-1]
+            dp[i][j] = 1 + keep
+        else:
+            up = dp[i-1][j]
+            left = dp[i][j-1]
+            best = max(up, left)
+            dp[i][j] = best
+return m + n - 2 * dp[m][n]
+</code></pre>
+
+<p><strong>Deep dive / verification:</strong> The table takes <code>O(mn)</code> time and space. Rolling rows reduce score-only space to <code>O(min(m,n))</code>. Backtrack the full table for an edit script, break ties consistently, and replay the script against the old list. Check empty and equal inputs, repeated codes, and reversed lists. Bound resource usage before accepting long lists.</p>
+
+<p><strong>Follow-ups:</strong> What changes if replacement has unit cost? Add a transition that replaces a mismatched pair. One replacement can cost less than the delete-plus-insert implied by the current model.</p>
+<h2 id="coverage-and-next-set">Coverage and next set</h2>
+
+<p><strong>Coverage:</strong> Java text construction, lock conversion, live JVM diagnostics, Spring Boot bean selection, Hibernate immutable state, PostgreSQL grouping, Kafka producer hooks, downstream impact discovery, audience authorization, sampling, interval sweeps, and sequence dynamic programming.</p>
+
+<p><strong>Next set:</strong> Use the corrected decision history to design long-term self-service reconciliation and decide which original evidence must stay available.</p>

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "java-rag-tools",
+  "version": "1.0.0",
+  "description": "Review Java retrieval-augmented generation changes with local project evidence."
+}

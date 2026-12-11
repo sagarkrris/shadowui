@@ -31,9 +31,11 @@ export const JAVA_BLOG_FIXTURES = {
   'java-retry-budgets': 'RetryBudgetExampleChecks',
   'java-conditional-writes': 'ConditionalWriteExampleChecks',
   'java-read-your-writes': 'ReadYourWritesExampleChecks',
+  'java-postgres-write-skew': 'WriteSkewExampleChecks',
   'java-kafka-offset-commits': 'KafkaOffsetExampleChecks',
   'java-event-time-windows': 'EventTimeWindowExampleChecks',
   'java-ai-stream-cancellation': 'ModelStreamExampleChecks',
+  'java-rag-codex-lab': 'JavaRagLabChecks',
 };
 
 export function validateTechBlogCatalog(blogs = listTechBlogs(), assignments = COURSE_DEMO_ASSIGNMENTS, fixtures = JAVA_BLOG_FIXTURES) {

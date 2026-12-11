@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { INTERVIEW_TOPICS, INTERVIEW_STAGES, selectInterviewQuestions, interviewQuestionId } from '../lib/interviewTopics.mjs';
+import { INTERVIEW_TOPICS, INTERVIEW_STAGES, selectInterviewQuestions, selectSeniorInterviewQuestions, interviewQuestionId } from '../lib/interviewTopics.mjs';
 import { readInterviewTopic } from '../lib/interviewTopicContent.mjs';
 import { SENIOR_JAVA_GUIDE_PARTS } from '../lib/seniorJavaGuide.mjs';
 import { discoveryCatalogue } from '../lib/discoveryCatalog.mjs';
@@ -45,6 +45,39 @@ test('filters search actual answers, combine stages and annotations, and recover
   assert.equal(selectInterviewQuestions(groups, { query: '   ' }).length, all.length);
   assert.equal(await readInterviewTopic('../../secrets'), null);
   assert.equal(interviewQuestionId('java', 2, 4), 'java-015');
+});
+
+test('Java senior practice covers every existing group and is searchable alongside the primary bank', async () => {
+  const { groups } = await readInterviewTopic('java');
+  const scenarios = selectSeniorInterviewQuestions(groups);
+  assert.deepEqual(new Set(scenarios.map(item => item.group)), new Set(groups.map(group => group.title)));
+  assert.equal(new Set(scenarios.map(item => item.slug)).size, scenarios.length);
+  for (const item of scenarios) {
+    assert.match(item.slug, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    assert.ok(item.question.endsWith('?'));
+    for (const field of ['foundation', 'mechanism', 'example', 'answer', 'deepDive', 'verify']) {
+      assert.ok(item[field]?.trim(), `${item.slug}: ${field}`);
+    }
+    assert.ok(item.followUp.question.endsWith('?') && item.followUp.answer.trim());
+    assert.ok(item.sources.length && item.sources.every(([label, href]) => label && new URL(href).protocol === 'https:'));
+  }
+  const search = { query: '  trimming   trimToSize  ', stage: 'senior-practice' };
+  assert.deepEqual(selectSeniorInterviewQuestions(groups, search).map(item => item.slug), ['collection-allocation-and-trimming']);
+  assert.equal(selectSeniorInterviewQuestions(groups, { ...search, stage: 'foundations' }).length, 0);
+  assert.equal(selectInterviewQuestions(groups, search).length, 0);
+  assert.equal(selectSeniorInterviewQuestions(groups, { annotations: true }).length, 0);
+});
+
+test('Java AI practice is discoverable through primary questions and senior scenarios', async () => {
+  const { groups } = await readInterviewTopic('java');
+  const groupIndex = groups.findIndex(group => group.title === 'AI-assisted Java development');
+  assert.ok(groupIndex >= 0);
+  const rag = selectInterviewQuestions(groups, { stage: 'foundations', query: 'retrieval-augmented' });
+  assert.deepEqual(rag, [{ groupIndex, questionIndex: 0, stage: 'foundations', stageTitle: 'Foundations' }]);
+  const senior = selectSeniorInterviewQuestions(groups, { stage: 'senior-practice', query: 'AI-assisted Java development' });
+  assert.equal(senior.length, 6);
+  assert.ok(senior.every(item => item.group === 'AI-assisted Java development'));
+  assert.equal(interviewQuestionId('java', groupIndex, 0), 'java-251');
 });
 
 test('all original guide sections retain resolving bookmarks and an explicit place in topic or additional subjects', async () => {

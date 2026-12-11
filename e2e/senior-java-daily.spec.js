@@ -293,3 +293,83 @@ test("set 52 keeps a coding bookmark and a reciprocal link to set 51", async ({ 
   await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
     .getByRole("link", { name: "Set 52 →" })).toHaveAttribute("href", route);
 });
+
+test("set 53 opens a mobile correction exercise bookmark and links back to set 52", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-09-set-53";
+  const fragment = "11-find-every-time-span-when-exactly-one-of-two-audiences-was-serving-a-stale-decision";
+  const response = await page.goto(`${route}#${fragment}`);
+  expect(response.status()).toBe(200);
+
+  const exercise = page.locator("article h3:target");
+  await expect(exercise).toContainText("exactly one of two audiences");
+  await expect(exercise).toBeInViewport();
+  await expect(page.locator("article pre").nth(1)).toContainText("append or merge [t, u)");
+
+  const previous = page.getByRole("navigation", { name: "Practice sets, bottom" })
+    .getByRole("link", { name: "← Set 52" });
+  await previous.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/daily\/2026-12-08-set-52$/);
+  await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
+    .getByRole("link", { name: "Set 53 →" })).toHaveAttribute("href", route);
+});
+
+test("set 54 preserves an audit path bookmark and links to the other set on the same date", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const route = "/senior-java-interview/daily/2026-12-09-set-54";
+  const fragment = "12-find-evidence-checks-that-appear-on-every-successful-audit-path";
+  const response = await page.goto(`${route}#${fragment}`);
+  expect(response.status()).toBe(200);
+
+  const exercise = page.locator("article h3:target");
+  await expect(exercise).toHaveText("12. Find evidence checks that appear on every successful audit path");
+  await expect(exercise).toBeInViewport();
+  await expect(page.locator("article pre").last()).toContainText("if total == 0: return NO_ROUTE");
+
+  const previous = page.getByRole("navigation", { name: "Practice sets, bottom" })
+    .getByRole("link", { name: "← Set 53" });
+  await previous.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/daily\/2026-12-09-set-53$/);
+  await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
+    .getByRole("link", { name: "Set 54 →" })).toHaveAttribute("href", route);
+});
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 768 }]) {
+  test(`set 55 keeps its purge exercise bookmark and adjacent link at ${viewport.width}px`, async ({ page }) => {
+    const route = "/senior-java-interview/daily/2026-12-11-set-55";
+    const fragment = "12-reduce-recursive-purge-requests-to-the-minimal-set-of-paths";
+    await page.setViewportSize(viewport);
+    const response = await page.goto(`${route}#${fragment}`);
+    expect(response.status()).toBe(200);
+    const exercise = page.locator("article h3:target");
+    await expect(exercise).toHaveText("12. Reduce recursive purge requests to the minimal set of paths");
+    await expect(exercise).toBeInViewport();
+    await expect(page.locator("article pre").last()).toContainText("emit node.requestedPath");
+    expect(await page.locator("article pre").evaluateAll(blocks =>
+      blocks.every(block => block.scrollWidth <= block.clientWidth))).toBe(true);
+    const wrappedLines = await page.locator("article pre code").evaluateAll(listings =>
+      listings.flatMap(listing => {
+        const source = listing.firstChild;
+        const range = document.createRange();
+        let offset = 0;
+        return source.textContent.split("\n").filter(line => {
+          range.setStart(source, offset);
+          range.setEnd(source, offset + line.length);
+          offset += line.length + 1;
+          const rows = new Set(Array.from(range.getClientRects(), rect => rect.top));
+          return rows.size > 1;
+        });
+      }));
+    expect(wrappedLines).toEqual([]);
+
+    const previous = page.getByRole("navigation", { name: "Practice sets, bottom" })
+      .getByRole("link", { name: "← Set 54" });
+    await previous.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/daily\/2026-12-09-set-54$/);
+    await expect(page.getByRole("navigation", { name: "Practice sets", exact: true })
+      .getByRole("link", { name: "Set 55 →" })).toHaveAttribute("href", route);
+  });
+}

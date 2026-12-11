@@ -28,7 +28,33 @@
           "answer": "Specify who may mutate it and when ownership transfers. Choose immutable data or confinement, then measure copying costs before sharing mutable buffers."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "borrowed-buffer-async",
+          "question": "Why does an asynchronous publisher occasionally send bytes from the next request?",
+          "foundation": "A reference identifies an object. When two components use references to the same mutable object, they can observe one another’s writes unless they agree on who owns it and when.",
+          "mechanism": "The publishing method receives a copy of the reference. Keeping that copy in a queued task does not freeze the underlying bytes, and safe publication only orders writes that happened before the handoff.",
+          "example": "Assume a decoder reuses one 64 KiB byte array per worker and queues a 500-byte frame for later transmission. Stall the publisher until the next frame is decoded and require the original 500 bytes to reach the receiver.",
+          "answer": "I’d start by tracing ownership of the byte array. Passing an array to a method copies the reference, so the asynchronous task can still see that same storage after the decoder fills it with a different frame. I’d copy just the populated range at the handoff, or transfer exclusive ownership of a pooled buffer with an explicit release protocol. The copy costs allocation and bandwidth. Pooling trades that cost for more lifetime bookkeeping, so I’d measure both and test delayed transmission before changing the design.",
+          "deepDive": "A read-only view can still share storage with a writable alias. A pool must return each buffer exactly once across send failure and cancellation and only after all consumers finish.",
+          "verify": "Gate the publishing callback with a latch, overwrite the input buffer and assert the queued payload is stable. Compare allocation rate and retained pool capacity at the same throughput.",
+          "followUp": {
+            "question": "Would using a read-only ByteBuffer fix this?",
+            "answer": "It prevents writes through that view. The decoder can still change shared backing storage, so you need a copy or an enforceable ownership transfer."
+          },
+          "sources": [
+            [
+              "JLS method invocation",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.12.4.5"
+            ],
+            [
+              "ByteBuffer read-only views",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/ByteBuffer.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Equality and hashing",
@@ -58,7 +84,33 @@
           "answer": "Check symmetry, transitivity and substitutability. Prefer explicit value semantics or composition where subclass state would make inherited equality inconsistent."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "value-keys-across-boundaries",
+          "question": "How would you design a custom value key that deduplicates requests correctly in both HashSet and HashMap?",
+          "foundation": "Value equality gives separate objects the same logical identity. Two objects that compare equal must have equal hash codes.",
+          "mechanism": "Choose fields that define the same business key on both sides of the API. Build equals and hashCode from the same stable representation. Hash collections use the hash to narrow the search and equality to distinguish candidates.",
+          "example": "Assume request IDs are unique only within a tenant. A key made from immutable tenant and request IDs must collapse a repeated request from the same tenant and retain the same request ID from a different tenant.",
+          "answer": "I would start with the business identity and encode it as immutable state. For tenant-scoped deduplication that is the pair of tenant ID and request ID. A record works when its components already have the desired value equality. I’d test two independently created equal keys in a map and set, plus a deliberately colliding unequal pair. If a component is an array or mutable collection, I decide on content equality and copy ownership explicitly because the record alone does not solve either issue.",
+          "deepDive": "Array components use reference equality under the generated record methods. A copied array still needs matching content-based equals and hashCode when content drives identity. Duplicate handling also needs a time or lifecycle policy in a growing service.",
+          "verify": "Test reflexivity, symmetry, transitivity, equal hashes, null policy and key reuse across serialization or normalization boundaries. Check that logical duplicates collapse while distinct tenants remain separate.",
+          "followUp": {
+            "question": "Can unequal keys deliberately return the same hash code?",
+            "answer": "Yes. Equal keys must agree on the hash, while distinct keys may collide. Systematic collisions preserve lookup correctness for well-behaved keys but can materially increase cost."
+          },
+          "sources": [
+            [
+              "Java 21 Object equality and hashing",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html"
+            ],
+            [
+              "Java 21 Record",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Collections and ordering",
@@ -88,7 +140,101 @@
           "answer": "Select an ordered representation or explicitly sort the result using a stable total order. Do not depend on incidental hash iteration order."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "collection-allocation-and-trimming",
+          "question": "How would you reduce allocation and retained memory in a high-throughput service that stores millions of integers?",
+          "foundation": "Boxing converts an int to an Integer object. Arrays store primitive int values directly, while ArrayList<Integer> stores references to boxed objects.",
+          "mechanism": "ArrayList expands by allocating and copying its backing array as needed. Clearing the list removes element references but can retain capacity. Explicit trimming with trimToSize can shrink that capacity. LinkedList adds a node with previous, next and element references for each entry.",
+          "example": "Assume a parser retains two million integer IDs while processing each batch. On a fixed heap, compare a pre-sized ArrayList<Integer>, int[] with a logical length, and an approved primitive collection when growth is required. Success means the same IDs and order with lower allocation and batch tail latency within budget.",
+          "answer": "I’d use a primitive array when the batch size is known and the values need only indexed access. When capacity must grow, a primitive collection can preserve that flexibility without ordinary Integer boxing. For an ArrayList I’d pre-size only from a realistic estimate. I’d consider trimming a long-lived sparse list after a burst, because trimming an object about to regrow pays for two copies. I’d avoid LinkedList for this workload because node allocations and pointer chasing make traversal and memory behavior worse.",
+          "deepDive": "Integer caching or existing shared wrappers change allocation counts. Actual reference sizes, headers and alignment depend on JVM configuration. A smaller retained heap can still cost more CPU or p99 latency if capacity is resized repeatedly.",
+          "verify": "Use JFR allocation evidence and heap dominators to distinguish wrapper churn from a retained backing array. Compare throughput, p99, allocated bytes per batch and post-GC live heap on the same deployment JVM and representative value and size distributions.",
+          "followUp": {
+            "question": "Should you call trimToSize after each batch?",
+            "answer": "Usually no. Repeated shrink and growth adds copying and allocation. Keep capacity for regularly repeated batches with a stable bound, or discard exceptional buffers under a deliberate reuse policy."
+          },
+          "sources": [
+            [
+              "Java 21 ArrayList",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ArrayList.html"
+            ],
+            [
+              "Java 21 LinkedList",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/LinkedList.html"
+            ],
+            [
+              "JLS boxing conversion",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-5.html#jls-5.1.7"
+            ]
+          ]
+        },
+        {
+          "slug": "collections-workload-selection",
+          "question": "How would you choose between TreeMap, LinkedHashMap, ArrayDeque, and HashMap in one service?",
+          "foundation": "Choose from the operations the workload needs. An exact lookup, a range query, an eviction order, and double-ended traversal describe different contracts.",
+          "mechanism": "A NavigableMap such as TreeMap supplies sorted ranges and neighboring keys. Access-order LinkedHashMap moves a successfully accessed entry in encounter order and supports least-recently-used eviction. ArrayDeque supports stack or queue operations at its ends. HashMap is suitable for expected fast exact-key lookup with no ordering guarantee.",
+          "example": "Assume an in-memory service needs a timestamp window, a metadata cache with at most 1,000 entries, pending work owned by one thread, and request lookup by ID. The range includes its lower bound and excludes its upper bound, and item 1,001 evicts the least-recently used cache entry.",
+          "answer": "I would use a TreeMap when ordering is part of the query, for example to get a timestamp interval without scanning unrelated entries. I would use access-order LinkedHashMap when a bounded local cache needs eviction based on reads. An ArrayDeque covers single-owner stack or FIFO work, and a HashMap handles plain exact-key lookups. I’d also ask who owns each structure, because an access-order get can change iteration order and these choices do not provide a shared concurrency policy.",
+          "deepDive": "A live subMap shares the backing tree. Equal timestamps need grouping or a tie-breaker key when all events must survive. A simple LRU entry count gives no expiry or byte bound, and range bounds must specify inclusion.",
+          "verify": "Assert empty and boundary ranges, timestamp ties, and eviction after a read reorders the cache. Measure the real read/write mix and compare range work against a scan before paying for sorted updates.",
+          "followUp": {
+            "question": "Can you let callers hold a subMap while the producer updates its tree?",
+            "answer": "Only with a defined ownership or synchronization contract. A TreeMap subMap is backed by the original. Copy under the owner’s coordination if the caller needs a stable independent snapshot."
+          },
+          "sources": [
+            [
+              "Java 21 NavigableMap",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/NavigableMap.html"
+            ],
+            [
+              "Java 21 LinkedHashMap",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/LinkedHashMap.html"
+            ],
+            [
+              "Java 21 ArrayDeque",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ArrayDeque.html"
+            ]
+          ]
+        },
+        {
+          "slug": "unmodifiable-and-sequenced-views",
+          "question": "How would you publish an ordered list or map without exposing changes through its views?",
+          "foundation": "An unmodifiable collection rejects mutations through its API. Encounter order is the order in which callers traverse elements or entries.",
+          "mechanism": "Collections.unmodifiableList is a read-only view of its backing list. List.of creates an unmodifiable list from its arguments and rejects nulls. List.copyOf takes an unmodifiable structural snapshot of input collection contents. Java 21 SequencedCollection and SequencedMap expose ends and reversed views according to the implementation’s supported operations.",
+          "example": "Assume a handler publishes ranked search results to another thread. The receiver must see the order at publication time, including when walking it in reverse, even after a writer refreshes the source.",
+          "answer": "I’d clarify whether the reader should see future changes or receive a snapshot. An unmodifiable wrapper still reflects edits to its backing collection. For a snapshot I would copy under the owner’s coordination and safely publish it, using List.copyOf when null elements are invalid. Java 21’s sequenced interfaces make first, last and reverse traversal explicit. A reversed view still has backing semantics, and the interface alone does not promise end insertion or deep immutability.",
+          "deepDive": "List copies share element references. A map’s order can be lost if Map.copyOf is used for a source whose order matters. On Java 21, an unmodifiable sequenced wrapper over a privately owned LinkedHashMap copy preserves relevant order and controls structural mutation.",
+          "verify": "Change the source after creating a view and a snapshot, verify forward and reversed order, and cover empty ends, null elements, unsupported mutations and mutable element ownership.",
+          "followUp": {
+            "question": "Can you call putFirst on a TreeMap because it implements SequencedMap?",
+            "answer": "No. Its ordering comes from comparison, so arbitrary positioning is unsupported. Use that operation only on a sequenced implementation whose contract supports explicit placement."
+          },
+          "sources": [
+            [
+              "Java 21 List",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/List.html"
+            ],
+            [
+              "Java 21 Collections wrappers",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html"
+            ],
+            [
+              "Java 21 SequencedCollection",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/SequencedCollection.html"
+            ],
+            [
+              "Java 21 SequencedMap",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/SequencedMap.html"
+            ],
+            [
+              "Java 21 TreeMap",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/TreeMap.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "HashMap internals",
@@ -118,7 +264,29 @@
           "answer": "Use HashMap for confined or externally synchronized state. Use ConcurrentHashMap for concurrent operations, while separately protecting multi-key business invariants."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "hashmap-collisions-and-mutable-keys",
+          "question": "Why did a HashMap lookup disappear, and would collision treeification have helped?",
+          "foundation": "A bucket is a position in the map’s backing array. Distinct keys can land in the same bucket, and keys must keep their equality and hash behavior stable while stored.",
+          "mechanism": "OpenJDK 21 mixes high hash bits into low bits and applies (capacity - 1) & hash. It compares stored hashes and then key identity or equality. The default load factor is 0.75. In put, appending to a bin already containing at least eight nodes can trigger red-black tree conversion when the table has at least 64 slots. A smaller table grows first.",
+          "example": "Assume a capacity of 64 and a tenant key whose ID is edited after insertion. A controlled key whose hash changes can remain in entrySet() while get() misses. An immutable replacement key should keep equivalent lookups stable through resize.",
+          "answer": "I’d separate a slow lookup from a missing lookup. With many collisions, a Java 8+ HashMap can replace a crowded bucket with a red-black tree, subject to the table size in that implementation. A mutated key is a different failure. The map recorded its original hash, and a later lookup hashes its current state. It can miss even with the same object. I would use immutable identity fields, test equal-but-separate keys, and measure collisions before tuning capacity.",
+          "deepDive": "Treeification is an OpenJDK detail, with different trigger paths for different insertion operations. The threshold of six applies to split bins during resize. Equal-hash keys without a usable ordering can still require linear search in a tree bin. Presizing saves growth work but an oversized table costs memory and iteration time.",
+          "verify": "On the target JDK, compare distinct-hash and constant-hash workloads with a warmed benchmark. In a separate deterministic test change the key’s hash and assert get() misses while iteration still sees the entry. Treat internal node inspection as version-specific.",
+          "followUp": {
+            "question": "Will rehashing during resize repair the mutated key?",
+            "answer": "No. OpenJDK redistributes existing entries using the stored hash. Remove the mapping before mutating the key or rebuild the affected map using fresh stable keys."
+          },
+          "sources": [
+            [
+              "OpenJDK 21 HashMap",
+              "https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/HashMap.java"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Generics and variance",
@@ -148,7 +316,33 @@
           "answer": "Use an explicit type token or framework-supported generic descriptor. A raw Class<List> does not capture the desired element type."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "typed-plugin-results",
+          "question": "How would you stop a legacy plugin from injecting the wrong element type into a generic API?",
+          "foundation": "A generic type describes the values an API accepts or returns. A raw type discards that checking at the boundary, and a cast of a whole container usually checks only its raw runtime type.",
+          "mechanism": "Java erases most type arguments. A cast to a parameterized container does not normally walk the elements, so a generated cast can fail later when a consumer retrieves an element.",
+          "example": "Assume a plugin returns 100 untyped fields for a batch and the schema expects every amount to be a BigDecimal. Reject a malformed batch with the first invalid field’s index and publish no partial rows.",
+          "answer": "I’d put the unchecked interaction in one adapter and validate the data it actually receives, before publishing typed results. A cast to a parameterized outer container does not establish its element types after erasure. For a scalar I can validate against a Class token. For nested values I need a schema or an explicit element decoder and a clear policy on nulls. Validation adds a traversal, but that cost buys a useful error at the plugin boundary and avoids deferred ClassCastExceptions deep in the service.",
+          "deepDive": "A Class token cannot distinguish containers with different element types. Copy into an owned result if a plugin can mutate input after validation, or a checked batch can change before the consumer sees it.",
+          "verify": "Feed valid, empty, null-containing, mixed-type, and nested values through the adapter. Mutate the plugin input after conversion and verify the published result stays stable.",
+          "followUp": {
+            "question": "Would a checked collection wrapper validate elements already present?",
+            "answer": "It checks additions made through the wrapper. Existing invalid elements and writes through an original alias still need boundary validation and ownership control."
+          },
+          "sources": [
+            [
+              "JLS type erasure",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.6"
+            ],
+            [
+              "Collections checked views",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Exceptions and cleanup",
@@ -179,7 +373,33 @@
           "answer": "Propagate InterruptedException when possible, or restore the interrupt flag when translating it. Do not silently consume cancellation signals."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "cleanup-after-failed-write",
+          "question": "Which exception should a service report when both an export and its cleanup fail?",
+          "foundation": "A primary exception describes the failure that interrupted the operation. A suppressed exception records an additional failure while Java was closing resources.",
+          "mechanism": "Try-with-resources closes initialized resources in reverse order. If the body throws, close failures are suppressed on that throwable. If the body succeeds but multiple closes fail, the first close failure is primary.",
+          "example": "Assume exporting a report fails midway and closing its temporary sink also throws. The caller should receive the export failure, operators should see the cleanup failure, and the partial report should never be promoted.",
+          "answer": "I’d use try-with-resources and keep the original failure as the cause when mapping it to a service error. If the export body fails, that is the failure I want to diagnose first. A close failure is still valuable evidence and belongs in the suppressed exceptions. I’d also make promotion a separate step that happens only after the resource closes successfully. Whether retry is safe depends on what already became visible, so I’d verify that boundary and make temporary output cleanup observable.",
+          "deepDive": "A successful write followed by a failed flush or close can indicate incomplete output. If the destination is external, an exception may leave an ambiguous outcome and retry needs an idempotency strategy.",
+          "verify": "Inject body-only, close-only and simultaneous failures. Assert the primary cause and suppressed exceptions and verify that failed output is never published.",
+          "followUp": {
+            "question": "What happens if resource initialization fails before the body runs?",
+            "answer": "Only resources already initialized are closed, in reverse order. The initialization failure stays primary and close failures are attached as suppressed exceptions."
+          },
+          "sources": [
+            [
+              "JLS try-with-resources",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-14.html#jls-14.20.3"
+            ],
+            [
+              "Throwable API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Throwable.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Immutability and records",
@@ -210,7 +430,33 @@
           "answer": "Treat component additions and changes as constructor, serialization and behavioral contract changes. Introduce versioned DTOs or explicit compatibility boundaries."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "record-policy-key",
+          "question": "How can a record used as a cache key still break after insertion?",
+          "foundation": "A record provides named components and generated value operations. Its component fields cannot be reassigned, but mutable objects referenced by those fields can still change.",
+          "mechanism": "Generated equality and hashing derive from component values. A mutable component with content-based hashing can change the record’s hash. An array component has identity-based equality unless the record explicitly defines different semantics.",
+          "example": "Assume an authorization cache keys decisions by tenant and requested policy flags. Require two independent instances with the same flags to hit the same cache entry even after their original inputs change.",
+          "answer": "I’d choose an immutable representation for the policy flags and take ownership of it in the canonical constructor. A record makes the reference final, but it does not turn referenced objects into immutable values. I’d explicitly decide whether order matters, normalize the input accordingly and reject invalid values. With an array I’d also need a defensively copied accessor and content-based equality and hashing. I’d test equal independent inputs and mutation of the originals, because either mistake can produce bad cache behavior.",
+          "deepDive": "Defensive copying is shallow unless elements are independently immutable. Custom equality must remain consistent with hashing and with the record’s reconstruction expectation.",
+          "verify": "Construct keys from separate equal inputs, mutate both the supplied data and anything returned by accessors, and assert stable equality, hashes and cache lookups.",
+          "followUp": {
+            "question": "Would cloning the array in the constructor also fix record equality?",
+            "answer": "Cloning prevents that particular alias, but the generated methods still compare array identity. Use an immutable value representation or define content equality and matching hashing explicitly."
+          },
+          "sources": [
+            [
+              "Record API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Record.html"
+            ],
+            [
+              "JLS record members",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.10.3"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Streams and collectors",
@@ -240,7 +486,33 @@
           "answer": "Measure task size, splitting cost, ordering, shared state and pool contention. Blocking downstream work needs its own bounded execution strategy."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "parallel-collector-skew",
+          "question": "Why does a parallel stream aggregation get slower when almost every event has the same key?",
+          "foundation": "A stream collector combines elements into a result. Parallel work can use per-task accumulators and then merge them, or accumulate concurrently into shared storage when the operation supports that.",
+          "mechanism": "Grouping collectors need to combine partial results or synchronize updates to shared structures. A hot key concentrates updates on the same state, cutting usable parallelism even with many input elements.",
+          "example": "Assume a batch of one million events with 95% for one tenant, and compare full result counts plus per-batch p95 duration against a sequential baseline at equal CPU limits.",
+          "answer": "I’d check the key distribution and the collector’s accumulation strategy first. Parallel streams can pay to merge maps, and a concurrent collector may still coordinate updates for a hot key. I’d establish a correct sequential loop or stream as a baseline, then compare it with private partial counts and a final merge. I’d measure CPU, allocation and latency on both skewed and even data, with realistic pool competition. The parallel option must preserve counts and justify its extra coordination.",
+          "deepDive": "Declaring a collector concurrent does not make an arbitrary accumulator safe. Encounter order, downstream collector semantics, and source splitting all influence whether shared accumulation can help.",
+          "verify": "Verify identical counts for empty and duplicate-heavy input. Measure warm runs on the same JVM and CPU quota, both alone and with neighboring request work.",
+          "followUp": {
+            "question": "Would groupingByConcurrent guarantee deterministic encounter order in each group?",
+            "answer": "It is an unordered, concurrent collector. If encounter order is part of the output contract, choose an ordered approach or impose a documented order explicitly afterward."
+          },
+          "sources": [
+            [
+              "Collectors API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collectors.html"
+            ],
+            [
+              "Collector contract",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/stream/Collector.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Optional and null contracts",
@@ -270,7 +542,29 @@
           "answer": "Represent these outcomes explicitly through domain results or documented exceptions; do not collapse them into one null or empty value."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "negative-cache-failed-lookup",
+          "question": "How can an Optional-based lookup accidentally turn a database outage into hours of false 404s?",
+          "foundation": "Optional represents the presence or absence of a value. Negative caching remembers an authoritative miss for a limited time to avoid repeating the same lookup.",
+          "mechanism": "The cache must distinguish a confirmed empty result from a transient exception. If the adapter collapses both to an empty Optional, the cache cannot recover that distinction and can persist a false miss.",
+          "example": "Assume a directory caches confirmed misses for 60 seconds. Simulate a 2-second store timeout for an existing account and require the next healthy lookup to resolve immediately.",
+          "answer": "I’d give Optional.empty a single meaning at this boundary: a completed lookup confirmed that the account is absent. Timeouts and other dependency failures should keep a separate error channel so they can be retried or returned appropriately. I’d cache misses only after a successful response from a suitably authoritative read, with a measured expiry and invalidation strategy for newly created users. That avoids poisoning the cache and preserves observability. I’d test failure, recovery and a create-after-miss case before rollout.",
+          "deepDive": "An eventually consistent replica can return a genuine miss from its own perspective while the entity exists at the primary. Choose the read consistency and negative lifetime together.",
+          "verify": "Force a dependency timeout, inspect that no negative entry was stored, then make the dependency healthy and assert the next lookup succeeds. Test when replica lag exceeds the miss lifetime.",
+          "followUp": {
+            "question": "Should null from a mapping function mean the same thing as an absent user?",
+            "answer": "Optional.map converts a null result into an empty Optional. If null signals a contract violation, validate the mapper result or use an explicit outcome representation so the bug stays observable."
+          },
+          "sources": [
+            [
+              "Optional API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Optional.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Java memory model",
@@ -300,7 +594,29 @@
           "answer": "Identify the protected invariant first, then consider confinement, immutable snapshots, partitioning or narrower synchronization with measured contention evidence."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "publish-versioned-config-snapshots",
+          "question": "Why can a reader see a mixed configuration even when every field is volatile?",
+          "foundation": "A configuration snapshot is one complete set of related settings. Visibility means a thread can see a write, while atomicity here means a reader sees one complete version of the settings.",
+          "mechanism": "Each volatile read and write has its own visibility and ordering guarantee. A writer can publish an immutable object through one volatile reference, and each reader can capture that reference once for all related reads.",
+          "example": "Assume a rate limiter reloads both requests per second and burst size. Alternate revisions (100, 200) and (40, 80) while readers acquire permits, and require every operation to use one of those pairs.",
+          "answer": "I would publish the settings as an immutable snapshot behind one volatile reference. Updating individual volatile fields lets a reader interleave with the writer and combine values from two revisions. I would build and validate the whole snapshot before publication, then read the reference once at the start of each request. If two reloaders can publish concurrently, I also need to guard revision ordering with a lock or an atomic update. Volatile visibility alone cannot keep an older reload from overwriting a newer one.",
+          "deepDive": "A final reference inside a snapshot can still point to mutable state. Own or copy mutable inputs before publishing, and account for older snapshots retained by requests that are still running.",
+          "verify": "Coordinate readers and writers with barriers, exercise publication of competing revisions, and check the invariant and monotonic revision order. Use a concurrency stress harness to vary schedules beyond the coordinated cases.",
+          "followUp": {
+            "question": "Would putting two separate fields inside an AtomicReference solve the problem?",
+            "answer": "It works when the reference points to one immutable object containing both fields and the reader captures it once. Two AtomicReference fields would still permit mixed revisions."
+          },
+          "sources": [
+            [
+              "Java Language Specification §17.4.5, Happens-before order",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html#jls-17.4.5"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Locks and atomics",
@@ -330,7 +646,29 @@
           "answer": "Compare invariant size, contention, retry cost, fairness and cancellation requirements. Prefer a clear correct lock over a fragile pseudo-lock-free design."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "optimistic-read-under-contention",
+          "question": "When would you keep a read lock instead of using StampedLock optimistic reads?",
+          "foundation": "An optimistic read samples shared state without first excluding writers and then checks whether the sample is still valid. A read lock protects the sampling period against competing writes.",
+          "mechanism": "Take an optimistic stamp, copy the required fields to locals and validate the stamp before relying on the result. On validation failure, repeat under a read lock, with all writers using the same lock.",
+          "example": "Assume a pricing engine publishes lower and upper price bounds together 10 times per second and reads them thousands of times per second. Require every calculation to use a valid pair and compare 99th-percentile latency under both quiet and bursty writes.",
+          "answer": "I would try an optimistic read when the data is small, read-only during the operation and cheap to resample. I would copy both bounds into locals, validate the stamp and fall back to the read lock if a writer interfered. I would keep a conventional read lock if the read involves traversing changing objects or doing anything irreversible, because validation cannot undo a side effect. I would choose between the versions by measuring contention and tail latency at the expected write rate.",
+          "deepDive": "The lock is non-reentrant, so calling unknown code under it can deadlock if the callback reacquires it. Successful validation protects the captured values at a point in time, and a mutable object returned after unlocking needs its own ownership rule.",
+          "verify": "Force a write between sampling and validation and assert that the fallback returns a coherent pair. Measure failed validation frequency and latency during a write burst.",
+          "followUp": {
+            "question": "Can I emit an audit event based on the optimistic values and validate afterward?",
+            "answer": "Validate first. If the stamp fails, discarded values are harmless, while an already published audit event cannot be rolled back by the lock."
+          },
+          "sources": [
+            [
+              "Java 21 StampedLock",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/StampedLock.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Executors and overload",
@@ -361,7 +699,29 @@
           "answer": "Start with downstream capacity and service time, then measure throughput and queueing. More workers cannot create extra database capacity."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "executor-expired-queue-work",
+          "question": "What would you change when requests time out in the queue while executor workers continue processing them?",
+          "foundation": "Queue time counts against a request deadline. Expired work can occupy a queue slot or consume a worker after its caller has already stopped waiting.",
+          "mechanism": "A bounded executor controls admission, while an absolute deadline carried with each task lets the worker check the remaining budget before starting expensive work. Removing canceled queued work requires a mechanism that matches the executor and task wrapper.",
+          "example": "Assume each read request has 200 ms end to end and a flooded executor reaches its 32-task queue limit. Cancel requests that expire while waiting and require that expired queued requests perform zero downstream reads.",
+          "answer": "I would compare the queue wait with the service time and carry the request deadline into the task. A bounded queue gives me a clear rejection point, but accepted work can still become stale while waiting. I would reject when admission fails, skip expired work before the downstream call, and cancel queued tasks when the caller leaves. I would also verify that cancellation actually frees queue capacity in this executor. If the dependency call runs already, it needs its own timeout and cancellation behavior.",
+          "deepDive": "A small queue controls waiting at the cost of more rejections during short bursts. In ThreadPoolExecutor, canceled Future tasks can remain queued until drained, removed by identity or purged, and a task submitted through submit can be wrapped.",
+          "verify": "Hold workers at a barrier, fill the queue, expire selected requests, then release the workers and count actual downstream starts. Check queue delay, rejection rate and wasted work under load.",
+          "followUp": {
+            "question": "Can I pass the original Runnable to remove after submitting it with submit?",
+            "answer": "The queued object may be the Future wrapper created by submit. Use the actual queued object when removing by identity, or use the executor's purge facility for canceled Future tasks."
+          },
+          "sources": [
+            [
+              "Java 21 ThreadPoolExecutor, queue maintenance",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Futures and cancellation",
@@ -391,7 +751,29 @@
           "answer": "Allocate budget across acquisition and I/O, propagate remaining time, stop useful work cooperatively and reconcile effects whose remote outcome is unknown."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "future-timeout-still-running",
+          "question": "Why does an asynchronous timeout return quickly while downstream work keeps increasing?",
+          "foundation": "A future describes completion of an operation. Timing out the future changes what the caller observes, while the underlying I/O or computation can have a separate lifecycle.",
+          "mechanism": "CompletableFuture.orTimeout completes the same future exceptionally if the timer wins. The I/O client or task owner needs to enforce deadlines and release its resources when underlying work stops.",
+          "example": "Assume a request budget of 150 ms and a payment-status lookup delayed past that budget. Return the agreed timeout result within the caller budget and require in-flight lookups to return to baseline after the dependency deadline.",
+          "answer": "I would trace the caller future and the underlying work separately. An orTimeout on a CompletableFuture can complete the future while a thread or network exchange continues. I would pass the remaining request budget to the dependency, arrange cancellation on the transport or task handle when it supports it, and release permits when the owned operation actually stops. If multiple callers share one result, I would time out each caller's separate dependent future so the first timeout doesn't fail everyone. Then I would measure the underlying in-flight work.",
+          "deepDive": "A timed-out remote write can have taken effect. Where writes are involved, retries need idempotency or outcome reconciliation, and the caller timeout should not imply rollback.",
+          "verify": "Use a controllable dependency that finishes after the caller timeout. Check the caller result, actual resource release and the result observed by a second caller with a longer budget.",
+          "followUp": {
+            "question": "What happens if I call orTimeout directly on a cached future that other callers share?",
+            "answer": "The timeout modifies that very future. If it fires first, every consumer of that shared future sees the exceptional result, even if the operation later succeeds."
+          },
+          "sources": [
+            [
+              "Java 21 CompletableFuture",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletableFuture.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Virtual threads",
@@ -422,7 +804,29 @@
           "answer": "Audit per-thread resource cost, context lifetime and cleanup. Avoid treating each virtual thread as a place to cache expensive reusable clients."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "virtual-thread-pinning-under-load",
+          "question": "How would you confirm whether monitor pinning is driving a Java 21 latency spike?",
+          "foundation": "A virtual thread runs on a platform thread called its carrier when it needs to execute. Pinning means a blocking virtual thread cannot release that carrier for use by other work.",
+          "mechanism": "In Java 21, blocking while inside a synchronized region can pin the carrier. JFR's jdk.VirtualThreadPinned event can identify pinning sites, while thread dumps and dependency timing help distinguish pinning from ordinary blocking or scarce downstream capacity.",
+          "example": "Assume an HTTP service on Java 21 retains a monitor around an occasional 300 ms network call. Reproduce traffic at a fixed arrival rate, attribute carrier stalls to the call site, then test whether latency and pinning improve after shortening the critical section.",
+          "answer": "I would gather a Java Flight Recorder recording during the slowdown and line up pinned stacks with request latency and dependency timing. On Java 21, an I/O wait under a monitor can tie up a carrier. I would first see whether I can move the wait outside the critical section and still preserve the protected invariant. If exclusion must span the wait, I would evaluate ReentrantLock and check the remaining contention. I would repeat the same load with the same downstream limits before attributing the improvement to the change.",
+          "deepDive": "A lock change can release carriers without improving a serialized bottleneck. This diagnosis targets Java 21 monitor behavior, so reassess against the JDK version actually deployed.",
+          "verify": "Drive a blocked request through a controlled monitor-held path, capture JFR events and compare pinned durations, downstream saturation and 99th-percentile latency before and after.",
+          "followUp": {
+            "question": "Should we replace every synchronized block on Java 21?",
+            "answer": "Short sections that do not block can be reasonable. Focus on measured blocking inside frequently entered monitors and preserve the synchronization contract when changing the implementation."
+          },
+          "sources": [
+            [
+              "Oracle Java 21 Virtual Threads guide",
+              "https://docs.oracle.com/en/java/javase/21/core/virtual-threads.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Garbage collection",
@@ -452,7 +856,29 @@
           "answer": "Use supported collectors and compare throughput, tail pauses, memory headroom and operational tooling under the real container limits."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "g1-humongous-allocation-spikes",
+          "question": "Why can short-lived large arrays cause G1 pauses even when post-GC heap use looks stable?",
+          "foundation": "Allocation pressure is memory churn from creating objects. It can trigger garbage collection even when the amount of live data remaining after collections stays roughly constant.",
+          "mechanism": "G1 treats objects at least half a heap region in size as humongous and uses contiguous regions in the old generation for them. Their size and placement can drive collection activity or create fragmentation under bursty workloads.",
+          "example": "Assume G1 uses 4 MiB regions and a service builds 3 MiB response arrays on a burst path. Success means lower allocation rate and fewer humongous regions after changing the pipeline, while producing byte-for-byte equivalent output.",
+          "answer": "I would compare live heap after collection with the allocation rate and GC history. A stable live set with bursts of large arrays points to allocation pressure rather than a retention leak. On G1 I would check the configured region size, correlate humongous-region changes with allocation stacks, and try streaming or bounded chunks before resizing the heap. Chunking can add overhead, so I would compare pause time, throughput and tail latency under the same traffic rather than relying on the largest pause alone.",
+          "deepDive": "Region tuning changes how other objects and evacuation behave. Large buffers can also be retained by queues or caches, so distinguish short-lived churn from ownership problems using retained data when the live set is growing.",
+          "verify": "Record allocation stacks and GC logs under a reproducible burst. Compare allocation per request, humongous-region counts, post-GC occupancy and equivalent output after the change.",
+          "followUp": {
+            "question": "Why can't two regions with free space necessarily fit one large object?",
+            "answer": "G1 needs a contiguous run of regions for a humongous object. Fragmented free space can be large in total without providing a run of the required length."
+          },
+          "sources": [
+            [
+              "Oracle Java 21 G1 GC tuning guide",
+              "https://docs.oracle.com/en/java/javase/21/gctuning/garbage-first-g1-garbage-collector1.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Class loading and initialization",
@@ -482,7 +908,29 @@
           "answer": "Identify the actual loaded artifact and class loader, inspect resolved dependencies and binary signatures, then correct the owning dependency conflict."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "class-initializer-retry-failure",
+          "question": "Why can the first caller see ExceptionInInitializerError while later requests see NoClassDefFoundError?",
+          "foundation": "A class initializer runs static initialization before a class's first active use. Code invoked by a constructor runs during instance creation, so a constructor failure and a failed class initialization have different lifetimes.",
+          "mechanism": "If initialization exits abruptly with a non-Error throwable, the JVM ordinarily reports an ExceptionInInitializerError and marks that class erroneous for its defining loader. Later active uses of that class through the same loader fail with NoClassDefFoundError.",
+          "example": "Assume a Java service initializes credentials in a static field and its secret service fails once at startup. Make readiness reflect credential availability and require recovery according to an explicit retry policy.",
+          "answer": "I would look for the original ExceptionInInitializerError and its cause, because later NoClassDefFoundError messages can hide the first failure. A transient external call inside static initialization can leave that class unusable for the lifetime of its defining loader. I would move the call into an explicit initialization stage, expose readiness and apply bounded retries or fail startup according to the service contract. In tests I would force failure on the first attempt and check both the user-visible failure and subsequent recovery.",
+          "deepDive": "Timeouts and retries need a clearly owned lifecycle across concurrent startup paths. When static initialization throws an Error directly, the original failure need not be wrapped.",
+          "verify": "In a fresh JVM or isolated defining loader, force the original initializer failure and observe the first and later errors. Verify that the explicit lifecycle design can recover from the same dependency failure.",
+          "followUp": {
+            "question": "Will retrying after the secret service recovers initialize the same erroneous class?",
+            "answer": "The JVM does not rerun the failed class initializer for that class identity. Retrying works when the external operation lives in a separately managed code path with an explicit retry policy."
+          },
+          "sources": [
+            [
+              "Java Language Specification §12.4.2, Detailed initialization procedure",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-12.html#jls-12.4.2"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "I/O and buffers",
@@ -512,7 +960,29 @@
           "answer": "Limit total bytes, buffered chunks and concurrent uploads; stream to owned storage and ensure cancellation removes incomplete artifacts safely."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "small-buffer-views-retain-memory",
+          "question": "How can keeping small ByteBuffer slices cause memory usage to grow after a parser change?",
+          "foundation": "A buffer slice is a view into a region of an existing buffer. A view can have a small logical capacity and still share the backing storage with its parent.",
+          "mechanism": "ByteBuffer.slice creates a new buffer with independent cursor state and shared content. A small view retained by an asynchronous consumer can keep the larger backing allocation alive and can also observe writes to its shared bytes.",
+          "example": "Assume a parser extracts 64-byte identifiers from 1 MiB buffers and queues them for a consumer that can stall. Require identifiers to stay stable and retained byte storage to remain within the queue budget during a stall.",
+          "answer": "I would inspect what owns the bytes after parsing. A slice changes the visible range while keeping the backing storage shared, so a small identifier can retain a large buffer and can be corrupted if the parser reuses it. For small, long-lived values I would copy the exact bytes. For large buffers I would consider explicit ownership transfer and a bounded queue. I would compare allocation churn from copying with retained bytes from views, and test with the consumer stalled.",
+          "deepDive": "A read-only view prevents writes through that view while the original owner can still change the backing bytes. Copies cost time and memory bandwidth, while shared views require clear ownership and bounded retention.",
+          "verify": "Hold many slices while the parser advances, check whether old contents change and measure the retained heap or direct-buffer memory. Repeat with bounded consumption and exact-sized copies.",
+          "followUp": {
+            "question": "Would asReadOnlyBuffer fix the lifetime problem?",
+            "answer": "It still shares the same bytes and can retain the same allocation. Use a copy for independent ownership or enforce a lifetime that keeps the backing buffer valid."
+          },
+          "sources": [
+            [
+              "Java 21 ByteBuffer",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/ByteBuffer.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Time and numerical correctness",
@@ -541,7 +1011,33 @@
           "answer": "Inject a Clock or equivalent time source, control zones explicitly, and test policy boundaries without sleeping on wall-clock time."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "settlement-day-dst",
+          "question": "How would you calculate a daily settlement window across daylight-saving changes?",
+          "foundation": "An Instant identifies a point on the timeline. A LocalDate describes a calendar date, and a ZoneId supplies the rules for interpreting that date at a location.",
+          "mechanism": "Resolve the start of the business date and the start of the next date independently in the business zone. Use their Instants for a half-open interval with an inclusive start and exclusive end.",
+          "example": "Assume a New York ledger groups orders by local day. Verify that March 10, 2024 spans 23 elapsed hours and November 3 spans 25, with boundary records appearing in exactly one window.",
+          "answer": "I’d model settlement as a date in a specified business zone and convert the two date boundaries to instants independently. A local calendar day can be shorter or longer than 24 hours when the offset changes. For queries I’d use timestamps greater than or equal to the first boundary and strictly less than the second, which avoids double-counting midnight. I’d record the zone and resulting bounds with the settlement job so a replay can use the same window even if rules later change.",
+          "deepDive": "A scheduled cut-off at a particular local time can be missing or ambiguous. Define a business rule for gaps and overlaps instead of inheriting the library’s default silently.",
+          "verify": "Use a fixed Clock for scheduling tests and exercise both transitions, an empty day’s result, and records immediately before and exactly on each query bound.",
+          "followUp": {
+            "question": "Can the reporting service store only LocalDateTime for each event?",
+            "answer": "Repeated local times can identify two different instants. Store an instant or enough offset information to resolve the original event, then convert for display and reporting."
+          },
+          "sources": [
+            [
+              "LocalDate API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/LocalDate.html"
+            ],
+            [
+              "ZoneRules API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/zone/ZoneRules.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Diagnostics and performance",
@@ -571,7 +1067,41 @@
           "answer": "Demonstrate correct outputs, improved relevant latency or cost, bounded memory and stable behavior under sustained representative load and failure conditions."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "diagnose-collections-under-load",
+          "question": "How would you diagnose rising heap use, lock contention, and collection exceptions after a cache rollout?",
+          "foundation": "A retention leak keeps objects reachable after their useful lifetime. Lock contention makes threads wait for the same lock. A collection exception identifies an unsupported operation or a violation of an iteration contract.",
+          "mechanism": "Compare live heap after comparable garbage collections and trace a heap dump's retaining paths to identify the map owner. Correlate Java Flight Recorder (JFR) monitor-blocking stacks with slow requests. Read the exception stack and trace how the specific collection, view, or iterator was created.",
+          "example": "Assume a Java 21 service caches per-customer results in an unbounded synchronized map. Under steady request rate and growing customer cardinality, reproduce the symptoms, then require a steady retained footprint, lower lock wait and tail latency, and correct update and traversal behavior.",
+          "answer": "I'd confirm the live heap is climbing, then use a heap dump to see whether a reachable cache owns entries that should have expired. I'd use JFR to see whether slow requests wait on the map's monitor, and inspect exception stacks separately. UnsupportedOperationException can mean we tried to change an unmodifiable view. ConcurrentModificationException can come from the same thread changing the map during iteration. I'd bound the cache, shorten critical sections, and make traversal and ownership explicit. I'd verify each fix with the same workload and a test that reproduces each exception.",
+          "deepDive": "Snapshotting under the correct lock can move expensive traversal outside the critical section, but copies references, allocates storage, and can present stale state. Switching to ConcurrentHashMap changes iteration semantics and still leaves cache capacity and multi-entry invariants to the application.",
+          "verify": "Replay growing cardinality and hot keys. Compare retained bytes, evictions, blocked time, and p99 under the same load, and reproduce each exception with a minimal test using the actual view and mutator.",
+          "followUp": {
+            "question": "Would catching ConcurrentModificationException and retrying make the cache walk safe?",
+            "answer": "A fail-fast iterator detects structural changes on a best-effort basis. A retry loop can keep hitting the same race and can duplicate traversal side effects. Choose a properly synchronized snapshot if the operation needs a stable membership view, or use weakly consistent iteration when the caller explicitly tolerates concurrent changes."
+          },
+          "sources": [
+            [
+              "JDK 21 jcmd, Flight Recorder and heap dumps",
+              "https://docs.oracle.com/en/java/javase/21/docs/specs/man/jcmd.html"
+            ],
+            [
+              "Java 21 HashMap iteration contract",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html"
+            ],
+            [
+              "Java 21 ConcurrentHashMap traversal contract",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html"
+            ],
+            [
+              "Java 21 Collections views and wrappers",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "API compatibility and testing",
@@ -601,7 +1131,33 @@
           "answer": "Provide explicit versioning or deprecation, preserve old behavior during transition, test real consumer cases and document migration plus rollback constraints."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "binary-api-rollout",
+          "question": "Why does an old client throw NoSuchMethodError after a seemingly source-compatible library change?",
+          "foundation": "An old class file contains symbolic references compiled against the old library. A new source build can resolve an invocation differently from that already-compiled client.",
+          "mechanism": "JVM method linkage uses the owner, name, and descriptor, whose return type is included. Replacing a method with a narrower return type can remove the old descriptor even when many call sites still compile from source.",
+          "example": "Assume a Java 21 SDK changes a status method’s return type from CharSequence to String in the declaring class. Run a client JAR built against the previous SDK alongside the candidate and require successful execution.",
+          "answer": "I’d first reproduce the failure using the old compiled client and the new library together. If a method descriptor changed, recompiling the client can hide the linkage break, so I’d inspect the artifact and use a compatibility check. For a compatible release I’d preserve the original entry point and expose the narrower result under a new method name if needed. I’d also check classpath conflicts, because a wrong runtime artifact can produce the same error even when the code is compatible.",
+          "deepDive": "Source, binary and behavioral compatibility require separate evidence. Bytecode checks detect changed or removed descriptors, but only behavior tests establish that clients still get equivalent results.",
+          "verify": "Run old client bytecode against both artifacts, compile representative client sources against the new API, and test the expected status values and exceptions.",
+          "followUp": {
+            "question": "Can Java overload methods distinguished only by return type?",
+            "answer": "Java source overload resolution does not allow that declaration. Some compiler-generated bridge methods can coexist at the bytecode level, but changing the original declaration does not guarantee a bridge for previously compiled callers."
+          },
+          "sources": [
+            [
+              "JLS method result types and binary compatibility",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-13.html#jls-13.4.15"
+            ],
+            [
+              "JVMS method descriptors",
+              "https://docs.oracle.com/javase/specs/jvms/se21/html/jvms-4.html#jvms-4.3.3"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Primitives and numeric promotion",
@@ -631,7 +1187,33 @@
           "answer": "Define valid ranges and rounding, use checked arithmetic where needed and test overflow rather than assuming larger sample inputs remain representative."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "byte-count-overflow",
+          "question": "How would you prevent an upload size guard from accepting a request after integer overflow?",
+          "foundation": "An integer has a fixed representable range. Ordinary Java integral arithmetic can produce a wrapped result when an intermediate calculation exceeds it.",
+          "mechanism": "Binary numeric promotion determines the operand type before multiplication. Assigning an already-computed int to long cannot recover lost high bits. Exact arithmetic helpers can report overflow for the destination type.",
+          "example": "Assume content arrives as a chunk count and bytes per chunk, with a 2 GiB limit. A request with 65,536 chunks of 65,536 bytes must be rejected because its total is 4 GiB.",
+          "answer": "I’d validate signs and units before calculating. I’d widen before multiplication when the proven ranges fit in long, or use Math.multiplyExact on long operands when they can overflow. Then I’d check the product against the configured byte limit before reserving memory. I would also enforce the limit as data arrives, because a validated declaration can still disagree with the stream. I’d test values around both the policy boundary and the arithmetic boundary, including negative inputs and products that used to wrap to zero.",
+          "deepDive": "When summing streamed chunks, checking the remaining budget before each reservation can avoid overflow and simplify early rejection. Use a wider or arbitrary-precision representation only if the accepted domain requires it.",
+          "verify": "Test zero, negative, exact-limit and limit-plus-one values, a wrapped int product, and a long-overflow product when the input domain permits it.",
+          "followUp": {
+            "question": "Does casting the final product to long solve it?",
+            "answer": "No. The multiplication already used int arithmetic. Widen an operand before multiplying, or invoke the exact arithmetic overload for long and handle overflow explicitly."
+          },
+          "sources": [
+            [
+              "JLS integer operations",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-4.html#jls-4.2.2"
+            ],
+            [
+              "Math exact operations",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Math.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Strings and Unicode",
@@ -661,7 +1243,33 @@
           "answer": "Choose an explicit charset, bound input size, handle invalid sequences intentionally and distinguish protocol identifiers from locale-sensitive display text."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "string-key-normalization",
+          "question": "Why is String a stable hash key, and when do equivalent-looking identifiers still miss the cache?",
+          "foundation": "String is immutable and defines equality by character sequence. Two strings that look the same on screen can have different underlying sequences.",
+          "mechanism": "String equality and its hash are derived from the same UTF-16 code-unit sequence. Where the domain treats canonically equivalent Unicode spellings as equal, normalization at every key-creation boundary gives them the same representation.",
+          "example": "Assume a display-name lookup explicitly allows canonical equivalence. A precomposed accented character and its decomposed form must hit the same entry. Exact opaque identifiers must preserve their original semantics.",
+          "answer": "I like String keys because their equality and hash stay stable for their lifetime. That only solves structural correctness. A cache can still miss when two systems encode the same displayed label differently. If the identifier contract treats canonically equivalent Unicode as the same, I normalize into one form at ingestion and lookup. I would document that rule and test both representations. For opaque identifiers or cases where spelling matters, I would preserve the exact string instead.",
+          "deepDive": "Normalization and case folding solve separate problems. Adding a normalization rule to an existing keyspace can merge old entries, so inspect collisions and define precedence or migrate the namespace before rollout.",
+          "verify": "Test composed and decomposed values, genuinely distinct strings, locale changes and any migration collisions. Confirm the same lookup and insertion key rules apply across processes.",
+          "followUp": {
+            "question": "Would you use toLowerCase() to make every map case-insensitive?",
+            "answer": "Only for a documented domain rule. Default-locale conversion can vary between deployments. Pick a locale or protocol-defined rule deliberately and verify that it gives the intended equivalence."
+          },
+          "sources": [
+            [
+              "Java 21 String",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/String.html"
+            ],
+            [
+              "Java 21 Unicode normalizer",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/text/Normalizer.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Object-oriented dispatch",
@@ -691,7 +1299,33 @@
           "answer": "Check accepted inputs, promised outcomes, exceptions and state invariants so callers relying on the base contract remain correct."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "dispatch-routing-regression",
+          "question": "Why did adding a more specific handler overload fail to route runtime subtypes as intended?",
+          "foundation": "Overloading selects among different signatures during compilation. Overriding uses the receiver’s runtime class to choose an implementation of the already-selected signature.",
+          "mechanism": "A call made with a variable declared as Event resolves its overload using that static type. Passing a PaymentEvent instance does not re-run overload resolution, although an override of the chosen Event signature may dispatch at runtime.",
+          "example": "Assume a queue returns Event values and a newly added PaymentEvent handler must run only for payment events. Verify routing through the actual queue-facing call site.",
+          "answer": "I’d inspect the call site’s declared argument type. Java chooses an overload at compile time, then dispatches only the selected instance-method signature to the receiver’s override. Adding a PaymentEvent overload therefore won’t change a call compiled against an Event argument. I’d make subtype routing explicit with a sealed hierarchy and exhaustive switch when the event set is closed, or a validated handler registry when it needs extension. I’d test through the queue interface so tests exercise the same dispatch as production.",
+          "deepDive": "A registry needs an explicit policy for missing and ambiguous handlers. An exhaustive switch simplifies coverage for a closed set, but removing or adding variants can change source and deployment compatibility.",
+          "verify": "Exercise every supported subtype through a variable of the base type and assert the chosen handler or explicit rejection. Include a null case if the boundary can receive one.",
+          "followUp": {
+            "question": "Would casting every Event at the call site be sufficient?",
+            "answer": "A cast changes overload selection at that site, but it also adds runtime failure risk and duplicates routing knowledge. An explicit dispatcher centralizes subtype coverage and invalid-event handling."
+          },
+          "sources": [
+            [
+              "JLS overload resolution",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.12.2"
+            ],
+            [
+              "JLS runtime method lookup",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.12.4.4"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Access and initialization order",
@@ -720,7 +1354,33 @@
           "answer": "Make required state explicit through construction, avoid hidden global callbacks and separate bounded startup coordination from object constructors."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "constructor-dispatch-before-initialization",
+          "question": "Why did a subclass of a production SDK start seeing null configuration during construction?",
+          "foundation": "Instance fields hold default values before their initializers run. For a reference field the default is null. A constructor establishes the object’s invariants before callers can use it safely.",
+          "mechanism": "In Java 21, superclass construction runs before the subclass instance initializers and constructor body. An overridable instance method invoked by the superclass constructor still dispatches to the subclass implementation.",
+          "example": "Assume an SDK base constructor calls an overridable hook that reads a subclass’s final configuration field. The hook can observe null even when every normal constructor assigns the field. The expected behavior is that validation runs after the concrete instance is initialized.",
+          "answer": "I’d trace which constructor first invokes subclass code. Java still dispatches virtual calls to the actual type during construction, even though that subclass has not run its field initializers yet. Declaring the field final does not move the assignment before the superclass constructor. I’d keep base construction limited to establishing base state and invoke any extension logic after construction through a deliberate factory or lifecycle boundary. I’d test with a real subclass and also check whether the hook can publish the partially initialized object.",
+          "deepDive": "Replacing the hook can affect SDK extensions that relied on constructor timing. Provide a migration path for supported implementations. A private or final helper prevents overriding, but it can still leak partial state if it registers the instance in shared state.",
+          "verify": "Build a minimal subclass with a field initializer and a hook override. Check the value observed by the hook before and after moving the call outside construction, and exercise all supported factory paths for exactly-once initialization.",
+          "followUp": {
+            "question": "Would making the hook protected fix the behavior?",
+            "answer": "No. Protected changes who can access the method. An overridable protected instance method still dispatches to the subclass where the subclass can legally override it."
+          },
+          "sources": [
+            [
+              "JLS 21 creation of new class instances",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-12.html#jls-12.5"
+            ],
+            [
+              "JLS 21 protected access",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-6.html#jls-6.6.2"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Enums and sealed hierarchies",
@@ -749,7 +1409,33 @@
           "answer": "Use stable persisted codes, explicit transitions and tolerant migration boundaries; test old data and readers before adding or removing alternatives."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "sealed-events-rolling-deployment",
+          "question": "How would you add a variant to a sealed event hierarchy during a rolling deployment?",
+          "foundation": "A sealed Java type declares which types may directly extend or implement it. Exhaustiveness means the compiler knows that a switch covers every possible value within the type model it sees.",
+          "mechanism": "A Java 21 pattern switch can use a sealed hierarchy to check exhaustiveness at compile time. A separately compiled switch can encounter a newly permitted subtype at runtime and throw MatchException when no label applies.",
+          "example": "Assume an old consumer handles Captured and Declined, and a new producer needs to emit Reversed. Deploy a compatible reader policy before enabling the writer, and verify that deployed readers handle or quarantine the new wire tag without losing its event.",
+          "answer": "I'd separate the wire protocol from the sealed Java type. Inside one build I want the exhaustive switch to fail compilation when I add a case. Across a rollout, a previous consumer may have compiled against a different list of permitted subtypes, or its parser may reject the new wire tag before the switch. I'd upgrade readers first and keep the new producer behavior disabled until the supported fleet can consume it. If the protocol allows unknown events, I'd preserve their data and route them for later handling.",
+          "deepDive": "A catch-all branch can accommodate a deliberately modeled fallback, but it also removes compiler pressure to handle future known variants. Decide whether unrecognized events are safe to defer based on their effect on downstream state.",
+          "verify": "Run old and new reader builds against both event formats, in both deployment orderings and during rollback. Verify malformed events enter the intended quarantine path and a replay applies the new event only once.",
+          "followUp": {
+            "question": "Why does recompilation alone leave a rollout risk?",
+            "answer": "Recompilation checks the type world visible to the new compiler invocation. Old reader processes remain on their prior contract until replaced, so their parsing and dispatch behavior must be tested independently with the new producer."
+          },
+          "sources": [
+            [
+              "Java 21 JLS sealed types",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-8.html#jls-8.1.6"
+            ],
+            [
+              "Java 21 JLS switch-expression evaluation",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.28.2"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Annotations and retention",
@@ -779,7 +1465,33 @@
           "answer": "Define target, retention, supported consumers, defaults and failure behavior, then test both valid usage and unsupported targets or missing processing."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "annotation-metadata-upgrade",
+          "question": "Why did a validation annotation stop working after an SDK changed its retention policy?",
+          "foundation": "An annotation is metadata whose effect depends on a consumer reading it. Retention controls whether an annotation appears in source, class files, or runtime reflection.",
+          "mechanism": "A CLASS-retained annotation can be present in bytecode without being visible through the standard reflective annotation API. A RUNTIME-retained annotation is available reflectively when attached to the element the consumer inspects.",
+          "example": "Assume a validation filter reads an annotation from request methods at runtime. Every annotated route must reject a fixture with a forbidden field after installing the packaged SDK.",
+          "answer": "I’d start by identifying which phase consumes the annotation. Here validation is a runtime behavior, so I’d check the retention, the target, and the actual element the filter inspects in the packaged artifact. A successful compile only confirms the annotation could be applied. I’d add an end-to-end validation fixture and fail startup for missing required metadata if that is feasible. If we use build-time processing instead, I’d test that it runs and that the generated validators are packaged.",
+          "deepDive": "Annotations on interfaces and implementations need an explicit lookup policy. The Inherited meta-annotation only affects class annotation lookup through superclasses and does not automatically propagate method annotations.",
+          "verify": "Package the SDK and test both annotated and unannotated methods, interface-declared annotations and absent annotation processors if a compile-time path exists.",
+          "followUp": {
+            "question": "Would adding Inherited make an overriding method inherit the annotation?",
+            "answer": "It applies to classes in a superclass chain. For methods, the framework must intentionally inspect the overridden declaration if that is part of its contract."
+          },
+          "sources": [
+            [
+              "RetentionPolicy API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/RetentionPolicy.html"
+            ],
+            [
+              "Inherited API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/annotation/Inherited.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Reflection and method handles",
@@ -809,7 +1521,33 @@
           "answer": "Prefer public contracts or generated metadata, isolate unavoidable dynamic access and test supported module plus deployment configurations explicitly."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "reflection-module-migration",
+          "question": "Why can a serializer read a public model type but fail when it reflects into private fields after modularization?",
+          "foundation": "A module declares which packages are exported for normal access and which are opened for deep reflection. These are different operations because public API access does not automatically grant private member access.",
+          "mechanism": "When the serializer tries to suppress normal access checks for a private member in another named module, the declaring package generally needs to be open to the serializer’s module. An export alone does not supply that access.",
+          "example": "Assume DTO serialization works on the classpath and fails on the module path. Require the same serialized payload with the smallest package-level exposure you can support.",
+          "answer": "I’d confirm the failure against the packaged application on the module path and inspect the serializer’s access path. Exporting the DTO package lets consumers use accessible public types, but deep reflection into private members generally requires an opening to the serializer module. I’d prefer supported public constructors, accessors or generated adapters if they preserve the wire contract. Where a reflective library requires it, I’d open only the DTO package to that specific module and test with the deployment’s exact module descriptors.",
+          "deepDive": "MethodHandles.privateLookupIn also has module readability and openness requirements. Caching reflective access can improve startup or execution only after the access policy and application lifetime are clear.",
+          "verify": "Test classpath and module-path runs against the same DTO fixture. Remove the expected opens declaration and verify the module-path failure is diagnosed during startup or tests.",
+          "followUp": {
+            "question": "Should every package be opened to make the migration simpler?",
+            "answer": "A narrow opening preserves encapsulation elsewhere. Broad openings expand reflective access and can mask unsupported private-field dependencies, so use them deliberately with an identified migration plan if needed."
+          },
+          "sources": [
+            [
+              "AccessibleObject API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/reflect/AccessibleObject.html"
+            ],
+            [
+              "JLS exported and opened packages",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-7.html#jls-7.7.2"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Modules and packaging",
@@ -839,7 +1577,33 @@
           "answer": "Inventory actual dependencies and reflective use, isolate boundaries gradually and validate packaging plus runtime access before broad restructuring."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "module-service-provider-missing",
+          "question": "Why does ServiceLoader find a provider in classpath tests but miss it in a modular release?",
+          "foundation": "ServiceLoader discovers implementations of a service interface. Classpath and explicit named-module deployments tell it where providers are through different metadata.",
+          "mechanism": "A consumer in an explicit module declares uses for the service, and an explicit provider module declares provides with its implementation. Classpath provider discovery uses META-INF/services metadata, and runtime module resolution determines which providers are available.",
+          "example": "Assume a notification sender works in classpath tests while the packaged module-path app expects one SMTP provider. Run the actual release artifact and require startup to find the expected provider before accepting work.",
+          "answer": "I would reproduce with the exact launch command and artifact layout. Passing classpath tests confirms only that classpath discovery worked. In the explicit-module deployment I would inspect the uses and provides declarations, confirm that the provider is observable to the launcher and check the runtime module graph. I would make the application fail readiness with a clear provider diagnostic if configuration requires one. For a custom runtime image I would also test that service providers were bound into the image.",
+          "deepDive": "A provider package can remain encapsulated while the service interface is public to the consumer. A jlink image can leave an optional provider out, so verification must cover the artifact that is actually shipped.",
+          "verify": "Run a module-path smoke test with the real provider, then remove or omit it and assert the expected startup diagnostic. Repeat against the linked image when the release ships one.",
+          "followUp": {
+            "question": "Do I need to export the implementation package to let another module use the provider?",
+            "answer": "The consumer normally names only the service interface. An explicit provides directive can expose the provider through ServiceLoader without exporting the implementation package for direct access."
+          },
+          "sources": [
+            [
+              "Java 21 ServiceLoader",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ServiceLoader.html"
+            ],
+            [
+              "Java 21 jlink tool",
+              "https://docs.oracle.com/en/java/javase/21/docs/specs/man/jlink.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Functional interfaces and lambdas",
@@ -868,7 +1632,33 @@
           "answer": "Define captured ownership, failure reporting, cancellation and deregistration; prefer immutable input values over uncontrolled shared mutable state."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "callback-capture-lifetime",
+          "question": "How can a tiny scheduled lambda keep an entire request graph alive?",
+          "foundation": "A lambda can capture a variable or its enclosing object. The callback can keep whatever it captures reachable for as long as a scheduler or registry holds the callback.",
+          "mechanism": "Referencing an instance member can make the lambda use the enclosing receiver. If that receiver references a large payload or request context, it can transitively retain those objects after the request ends.",
+          "example": "Assume a scheduled retry only needs a request ID and next attempt time, while the original request object owns a 4 MiB body. Verify the body can be reclaimed after enqueueing the retry.",
+          "answer": "I’d inspect what the callback actually captures and who owns it. If a scheduled retry reaches into a request object for one field, it can retain the whole request graph while waiting. I’d extract the small immutable values before scheduling and make cancellation remove or expire pending work as appropriate for the scheduler. I’d confirm the retaining path in a heap dump and run a repeatable load with delayed retries. The useful result is a stable post-collection live set, measured at equivalent backlog.",
+          "deepDive": "Fixing the capture reduces the bytes retained per entry. A queue without a limit can still grow without bound, and an unremoved canceled task may remain queued until its delay expires depending on scheduler policy.",
+          "verify": "Compare heap retaining paths and delayed queue size before and after the change. Verify the callback still invokes the same retry after the original request has completed.",
+          "followUp": {
+            "question": "Does declaring the captured reference final fix the retention?",
+            "answer": "Final prevents reassignment of the local variable. It does not alter the callback’s lifetime or shrink the object graph the reference keeps reachable."
+          },
+          "sources": [
+            [
+              "JLS lambda body and name resolution",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.27.2"
+            ],
+            [
+              "ScheduledThreadPoolExecutor cancellation policy",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ScheduledThreadPoolExecutor.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Concurrent collections",
@@ -897,7 +1687,125 @@
           "answer": "Start with operation semantics, iteration guarantees, contention and memory, then test the actual compound invariant rather than only thread-safe method calls."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "concurrent-map-contention",
+          "question": "Why can a ConcurrentHashMap cache still stall while loading a missing key?",
+          "foundation": "CAS, or compare-and-set, installs an update atomically when the expected value is still present. A synchronized wrapper typically serializes map operations on a shared monitor, an object used as a lock.",
+          "mechanism": "In OpenJDK 21, ConcurrentHashMap uses CAS for some empty-bin insertions and finer-grained coordination for occupied bins. Its computeIfAbsent call is atomic, and some other updates can block while the mapping function runs. Hashtable and synchronizedMap use map-wide synchronization for ordinary access. ConcurrentHashMap forbids null keys and values, so a null get result denotes no mapping at that read.",
+          "example": "Assume a cache miss calls a remote service with 200 ms typical latency. When many workers hit one absent key or keys that collide, the service must bound the load and keep unrelated updates within its latency budget.",
+          "answer": "I would check what runs inside computeIfAbsent. The map gives me atomic per-key initialization, but a network call can hold up updates, particularly on a contended bin. I would install a small completion handle quickly and perform the remote work outside the map operation, with bounds, timeouts and explicit failure cleanup. Hashtable and a synchronized wrapper serialize ordinary access more broadly. In ConcurrentHashMap a null get means absence at that instant, so I represent cached misses explicitly if the domain needs them.",
+          "deepDive": "A callback returning null or throwing leaves the mapping absent, so another call can try again. Holding long work outside the map can mean duplicate work unless callers coordinate. Remove a failed completion handle conditionally by key and value so a late completion cannot delete a newer replacement.",
+          "verify": "Start contenders with a barrier, hold a loader on a latch, and compare same-key, colliding-key, and unrelated-key updates. Test failed loads, retry behavior and cleanup races; measure p99 and monitor wait time under realistic miss rates.",
+          "followUp": {
+            "question": "Does computeIfAbsent make future mutations to a returned ArrayList thread-safe?",
+            "answer": "No. The atomic operation publishes the reference and coordinates initialization. Mutations of the value need their own ownership or concurrency contract."
+          },
+          "sources": [
+            [
+              "Java 21 ConcurrentHashMap",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html"
+            ],
+            [
+              "OpenJDK 21 ConcurrentHashMap",
+              "https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java"
+            ],
+            [
+              "Java 21 Hashtable",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Hashtable.html"
+            ],
+            [
+              "Java 21 synchronized maps",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Collections.html"
+            ]
+          ]
+        },
+        {
+          "slug": "copy-on-write-under-load",
+          "question": "When does copy-on-write make a listener registry faster, and when does it become a latency and GC problem?",
+          "foundation": "A snapshot iterator traverses the array present when the iterator was created. Copy-on-write makes a new backing array for changes so readers can keep using their snapshot.",
+          "mechanism": "CopyOnWriteArrayList offers list semantics, including positional order and duplicates. CopyOnWriteArraySet shares its array strategy and enforces uniqueness, generally scanning to check membership. Mutations that change contents generally allocate and copy references under writer coordination.",
+          "example": "Assume 40 listeners, 20,000 dispatches per second and a few registration changes per minute. A broadcast must traverse one consistent registration snapshot. Compare this with 20,000 listeners and hundreds of registrations per second.",
+          "answer": "I choose copy-on-write for small registries where reads dominate and a dispatch should see a stable snapshot. I use the set when duplicate listeners are invalid, and the list when list semantics are required. The cost shifts to writers, who copy references and can contend. Slow readers can retain older arrays and their elements. For a larger or churn-heavy registry I would compare a concurrent set if weakly consistent traversal is acceptable, or publish explicit immutable snapshots at controlled update intervals.",
+          "deepDive": "Removing a listener does not revoke it from an in-flight snapshot. The copy contains references, so it cannot freeze state inside a listener. Batching may reduce array copying but delays publication.",
+          "verify": "Use barriers to hold a dispatch open through registration changes and verify current versus subsequent dispatch membership. Benchmark varying list size, write rate and iterator lifetime, then inspect allocated bytes, live heap and write p99.",
+          "followUp": {
+            "question": "Can an iterator remove a handler from a copy-on-write collection?",
+            "answer": "No. Its snapshot iterator does not support removal. Mutate the collection directly through its supported method and expect the change to affect later iterators."
+          },
+          "sources": [
+            [
+              "Java 21 CopyOnWriteArrayList",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CopyOnWriteArrayList.html"
+            ],
+            [
+              "Java 21 CopyOnWriteArraySet",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CopyOnWriteArraySet.html"
+            ]
+          ]
+        },
+        {
+          "slug": "iterator-consistency-and-modcount",
+          "question": "What does modCount tell you when an iteration fails, and which iterator semantics fit a concurrent report?",
+          "foundation": "A structural modification changes the collection’s organization, for example adding or removing an element. Fail-fast iterators can detect unexpected changes and throw ConcurrentModificationException.",
+          "mechanism": "OpenJDK ArrayList iterators capture modCount as expectedModCount and compare it on certain traversal operations. A supported iterator.remove updates the expected count. ConcurrentHashMap traversal is weakly consistent and can observe updates without providing a point-in-time snapshot. Copy-on-write traverses a fixed backing array.",
+          "example": "Assume a monitoring report tolerates a mixed view of request counters, but billing needs one consistent set of entries for reconciliation. Both must tolerate normal producer activity according to their declared consistency contracts.",
+          "answer": "I’d first identify the actual iterator and what changed the backing collection. An ArrayList can fail on the same thread if I remove through the list while traversing it. Its modification-count check is a bug detector, so catching the exception and retrying is a poor synchronization plan. For monitoring I can accept a weakly consistent ConcurrentHashMap traversal. For billing I need a consistent snapshot published by an owner or captured with appropriate coordination. Copying from a concurrently mutating map alone cannot give that guarantee.",
+          "deepDive": "Some supported list operations change values without a structural modification. Snapshot traversal avoids membership changes for the traversal lifetime but live mutable values may change. A weakly consistent scan permits updates without defining all observed entries as one transaction.",
+          "verify": "Force external removal before an iterator next() in a single-thread test, then exercise iterator.remove on a supporting collection. Use coordinated concurrent updates to test the report’s invariants, without assuming every weakly consistent traversal sees or omits a particular update.",
+          "followUp": {
+            "question": "Why might no ConcurrentModificationException appear even with a bug?",
+            "answer": "Fail-fast checks run at particular operations and are best effort. A traversal can end before hitting a check, and racing access has no guarantee that a counter change is observed."
+          },
+          "sources": [
+            [
+              "Java 21 ArrayList",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/ArrayList.html"
+            ],
+            [
+              "OpenJDK 21 ArrayList iterator",
+              "https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/ArrayList.java"
+            ],
+            [
+              "Java 21 ConcurrentHashMap",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html"
+            ]
+          ]
+        },
+        {
+          "slug": "blocking-queue-backpressure",
+          "question": "Which BlockingQueue would you choose for a bursty producer-consumer service, and how would you prove backpressure works?",
+          "foundation": "Backpressure is an admission policy that responds to downstream saturation, for example waiting for a limited time or rejecting new work.",
+          "mechanism": "ArrayBlockingQueue has fixed array capacity. LinkedBlockingQueue uses nodes and can be explicitly bounded, with a default limit of Integer.MAX_VALUE. PriorityBlockingQueue is logically unbounded despite an initial-capacity argument. SynchronousQueue has no storage and matches each producer with a consumer.",
+          "example": "Assume consumers process 400 jobs per second total and the service allows roughly 250 ms of queueing at steady throughput. A starting capacity near 100 jobs needs load testing, timed offers and an explicit overload response. Sustained arrivals above 400 jobs per second must not silently accumulate.",
+          "answer": "I would start by making the overload policy explicit. For ordinary FIFO work with a hard queue limit, I’d try ArrayBlockingQueue first and compare a bounded LinkedBlockingQueue if the workload benefits from its different coordination and can afford per-node allocation. I’d use SynchronousQueue for direct handoff when keeping a backlog is undesirable. PriorityBlockingQueue orders pending jobs but needs separate admission control. I’d prove the policy by measuring queue age, admission timeouts and rejected requests under sustained overload.",
+          "deepDive": "Queue age can exceed the estimate when service times are variable or consumers stall. Waiting can block scarce request threads, a zero-sized handoff queue can still have blocked producers, and priority scheduling can starve lower-priority work.",
+          "verify": "Block a consumer using a latch, fill a bounded queue, and assert rejection or timeout for excess work. Then release the consumer and check recovery. Load-test mixed job durations and track queue age, admission waits and rejection rates.",
+          "followUp": {
+            "question": "Would increasing capacity resolve a long period where arrival rate exceeds service rate?",
+            "answer": "No. It increases the work held and can delay visible failure, increasing memory and latency. Adjust the usable capacity or admission rate and verify the queue drains after bursts."
+          },
+          "sources": [
+            [
+              "Java 21 ArrayBlockingQueue",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ArrayBlockingQueue.html"
+            ],
+            [
+              "Java 21 LinkedBlockingQueue",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/LinkedBlockingQueue.html"
+            ],
+            [
+              "Java 21 PriorityBlockingQueue",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/PriorityBlockingQueue.html"
+            ],
+            [
+              "Java 21 SynchronousQueue",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/SynchronousQueue.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "ThreadLocal and context",
@@ -927,7 +1835,29 @@
           "answer": "Capture only approved immutable context, restore prior worker state after execution and keep security decisions tied to trusted explicit identities."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "inheritable-thread-local-pool-leak",
+          "question": "Why does InheritableThreadLocal appear to work in tests but attach the wrong request context in a thread pool?",
+          "foundation": "An inheritable thread-local value is passed from a parent thread to a newly created child thread. A pool reuses workers across multiple tasks.",
+          "mechanism": "Inheritance occurs at thread creation, so a worker created during request A may retain A's inherited value when it later handles request B. Task-specific context needs to be bound at the task boundary.",
+          "example": "Assume a one-worker pool is created lazily and its first request carries correlation ID A. Submit a second request with ID B and a third without an ID, and require downstream logs to show A, then B, then no request ID.",
+          "answer": "I would avoid relying on worker inheritance for request context. It can pass a single-thread test because the first submitted request creates the worker, but that worker can outlive the request. I would propagate the small immutable context the task actually needs, preferably as an explicit argument. If a logging or tracing integration needs a thread-local, I would set it when the task starts and restore the prior value in finally. I would test reused workers, nested execution and failures so every path restores context.",
+          "deepDive": "Inheriting a reference can share mutable data between threads. Capture only the necessary fields, and distinguish context carried by the submission from context installed on the worker.",
+          "verify": "Use a deterministic single-worker executor to exercise successive identities, absence, exceptions and nested work. Verify both downstream identification and cleanup on the worker after each task.",
+          "followUp": {
+            "question": "Can a task wrapper always call remove when it finishes?",
+            "answer": "It can when it owns an empty outer scope. If execution can be nested on a thread that already carries a legitimate context, restore that prior value so the outer scope remains correct."
+          },
+          "sources": [
+            [
+              "Java 21 InheritableThreadLocal",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/InheritableThreadLocal.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Monitors and coordination",
@@ -957,7 +1887,29 @@
           "answer": "State the condition and ownership model, then choose a queue, future, latch or explicit Condition that directly expresses the needed coordination."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "wake-waiters-on-service-close",
+          "question": "Why can a worker remain parked after the service marks itself closed?",
+          "foundation": "A waiter blocks until it can make progress under a predicate, which is a condition evaluated against shared state. A shutdown flag is also part of that state.",
+          "mechanism": "Change the shutdown state under the same monitor used to check the predicate and signal waiting workers. Waiters reacquire the monitor and recheck both work availability and shutdown after each wakeup.",
+          "example": "Assume three consumers wait for work, and shutdown should drain already accepted items and then terminate all three within two seconds. Require departures from an empty queue after close as well as exactly-once handling of work already accepted.",
+          "answer": "I would make shutdown part of the condition each worker checks before waiting. The closer would reject new submissions, set the closed flag under the same monitor and signal all waiters. Workers would drain accepted work and exit when the queue is empty and marked closed. I would use a loop around wait because a wakeup only means it is time to recheck. If this pattern grows, I would evaluate higher-level coordination, but I would still define a clear close and outstanding-work policy.",
+          "deepDive": "notifyAll wakes multiple threads that must reacquire the monitor, which costs work under contention. Shutdown is infrequent and every idle worker must have a chance to observe it.",
+          "verify": "Use latches to bring multiple workers to their idle path, then close with an empty queue and with pending work. Check worker exit and submission rejection at the close boundary.",
+          "followUp": {
+            "question": "Would making the closed flag volatile remove the need to signal?",
+            "answer": "Visibility only helps a thread that reads the flag. A thread waiting indefinitely still needs a signal, interruption or another defined wakeup path."
+          },
+          "sources": [
+            [
+              "Java 21 Object.wait and notifyAll",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Object.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Reference types and reachability",
@@ -987,7 +1939,41 @@
           "answer": "Keep registration handles, remove listeners at owner shutdown and inspect retaining paths rather than relying on weak references to conceal lifecycle errors."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "specialized-map-lifetimes",
+          "question": "When would you choose WeakHashMap, IdentityHashMap, or EnumMap, and what can still keep a weak-key entry alive?",
+          "foundation": "Each map answers a different design question. WeakHashMap ties lifetime to key reachability, IdentityHashMap compares object references, and EnumMap specializes storage for a single enum type.",
+          "mechanism": "OpenJDK 21 WeakHashMap uses a reference queue. After the collector clears and enqueues a weak key reference, map operations can poll the queue and remove stale entries. IdentityHashMap uses reference equality. EnumMap indexes an array by enum ordinal, avoiding per-entry hash nodes.",
+          "example": "Assume a document preview registry, a graph-copy operation, and counts for 12 job states. Use weak keys only where metadata cannot reach its document, identity keys for graph nodes, and an EnumMap for state counts. Each must preserve its own ownership or equality contract.",
+          "answer": "I would choose based on lifetime and key semantics before performance. A weak-key map is useful for metadata that should disappear with its owner, but its values are strong, so a callback capturing the owner defeats cleanup. IdentityHashMap keeps different graph nodes separate even when their contents compare equal. EnumMap avoids hashing and per-entry nodes for a fixed enum domain. I’d expect a benefit for a small dense domain and measure it if the map is tiny or the enum is large and sparse.",
+          "deepDive": "Weak reachability, reference processing, and map cleanup happen at different times. Dropping a local variable does not impose an expiry deadline, and an idle map can retain stale values. EnumMap storage scales with the number of constants, so measure sparse populations against HashMap.",
+          "verify": "Check retention paths in a heap dump and cover weak-key lifecycle with a bounded diagnostic experiment. Avoid assertions that depend on a single System.gc() call. Benchmark enum lookup and retained footprint at realistic enum sizes and occupancies.",
+          "followUp": {
+            "question": "Would WeakHashMap make a cache size-bounded?",
+            "answer": "No. Active owners can keep all entries live and cleanup timing varies. Use an explicit capacity or eviction policy when the service has a memory budget."
+          },
+          "sources": [
+            [
+              "Java 21 WeakHashMap",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/WeakHashMap.html"
+            ],
+            [
+              "OpenJDK 21 weak-key cleanup",
+              "https://github.com/openjdk/jdk21u/blob/master/src/java.base/share/classes/java/util/WeakHashMap.java"
+            ],
+            [
+              "Java 21 IdentityHashMap",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/IdentityHashMap.html"
+            ],
+            [
+              "Java 21 EnumMap",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/EnumMap.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Serialization and trust boundaries",
@@ -1017,7 +2003,33 @@
           "answer": "Use explicit schemas or DTO versions, tolerant readers, validated bounds and migration fixtures covering historical data plus rejected malicious forms."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "migrate-legacy-native-serialization",
+          "question": "How would you retire native Java serialization from a service that still stores legacy records?",
+          "foundation": "Java native serialization restores object graphs and couples data to Java classes. A versioned data transfer object (DTO) protocol defines application data independently of the implementation class graph.",
+          "mechanism": "New writes can use an explicitly versioned format with bounded payloads and domain validation. A restricted migration reader can use ObjectInputFilter to constrain native input classes and graph metrics, followed by validation of the decoded values.",
+          "example": "Assume only a restricted internal batch reads old records and a format version is available at the storage boundary. Migrate one record at a time with a conditional version update, and require equivalent business fields with no overwritten concurrent updates.",
+          "answer": "I'd make all new writes use a versioned DTO format and keep the native reader confined to the migration path for trusted legacy data. I'd restrict its allowed classes and graph limits, then validate business fields after decoding. I'd use a conditional write so a migration retry cannot overwrite a more recent update. I would count records by version, retain a quarantine path for invalid records, and verify parity before retiring the legacy reader. I'd also test whether the old application can run during rollback before enabling the new writer.",
+          "deepDive": "A deserialization filter constrains what enters native reconstruction and cannot validate object invariants or make untrusted deserialization safe. Dual readers make rolling changes easier, but keeping the old decoder indefinitely preserves its maintenance and security costs.",
+          "verify": "Exercise known historical records, corrupt and oversized inputs, interruption, duplicate migration, and a concurrent write. Compare business fields and revision numbers, and reconcile the total records converted and quarantined.",
+          "followUp": {
+            "question": "Does declaring the old serialVersionUID make the migration safe?",
+            "answer": "It participates in serialization compatibility checks. It cannot preserve application invariants or make every class evolution compatible, so deploy against historical fixtures and validate their mapped data explicitly."
+          },
+          "sources": [
+            [
+              "Java 21 ObjectInputFilter",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/io/ObjectInputFilter.html"
+            ],
+            [
+              "Java 21 Object Serialization Specification, versioning",
+              "https://docs.oracle.com/en/java/javase/21/docs/specs/serialization/version.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Networking and HTTP",
@@ -1046,7 +2058,29 @@
           "answer": "Control connection and request limits, body sizes, acquisition waits and total deadlines, while defining unknown-outcome reconciliation."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "close-streaming-http-response",
+          "question": "Why can a Java HttpClient service lose connection capacity after requests finish returning response headers?",
+          "foundation": "With a streaming response body, the future can return once the input stream is ready. The response body and its transport resources stay active until the caller consumes or closes the stream.",
+          "mechanism": "BodyHandlers.ofInputStream transfers responsibility for the input stream to the caller. Reading to end or closing it lets the client release exchange resources, although closing before end can affect connection reuse.",
+          "example": "Assume a gateway rejects oversized upstream responses after reading 64 KiB. Repeated oversize responses must close their bodies, and normal traffic must continue without steadily increasing in-flight exchanges.",
+          "answer": "I would inspect every path after the response body is handed to application code, including parsing errors and early rejects. A streaming HttpClient response can be available before all its bytes arrive. I would own the InputStream with try-with-resources, enforce a size and time budget while reading, and close the body on every path. I would measure active exchanges and connection behavior under failure load. On responses that are safe to consume within budget, reading through to the end can help preserve reuse.",
+          "deepDive": "Draining a huge or slow body purely to reuse a connection can waste scarce throughput. Ensure the body-reading deadline covers consumption and choose a cancellation or close path for the actual client behavior.",
+          "verify": "Use a stub that streams slowly, exceeds the limit or disconnects midway. Check close on each path and follow a burst of failures with healthy requests to detect resource exhaustion.",
+          "followUp": {
+            "question": "Does completing sendAsync mean the full streaming response was consumed?",
+            "answer": "With an input-stream body handler, completion gives the caller a response whose body is readable. The application still owns reading or closing that stream."
+          },
+          "sources": [
+            [
+              "Java 21 HttpResponse.BodyHandlers.ofInputStream",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.net.http/java/net/http/HttpResponse.BodyHandlers.html#ofInputStream()"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Files and filesystem safety",
@@ -1076,7 +2110,33 @@
           "answer": "Use server-generated names, authorized directories, size limits and controlled link behavior, with atomic completion and cleanup of abandoned temporary files."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "export-atomic-publication-durability",
+          "question": "What does an atomic file move guarantee when a batch job publishes an export?",
+          "foundation": "Atomic publication makes the final name appear in a single filesystem operation. Durability concerns whether the published state survives a crash or loss of power.",
+          "mechanism": "Create an unadvertised staging file on the same filesystem, complete and validate it, then ask the filesystem provider for ATOMIC_MOVE. FileChannel.force can request persistence of changes to a local file made through the channel, while directory entry durability requires a platform-specific guarantee.",
+          "example": "Assume each export has a single publisher at a time, and that readers use final immutable generation names and ignore staging names. For a 20 MiB export, require readers to see either no generation or the full expected payload and checksum, including when the writer is interrupted.",
+          "answer": "I'd stage each export in the target directory, validate it, then publish it to a unique generation name with ATOMIC_MOVE. Readers only open final names, so a partially written staging file stays invisible to them. If the provider cannot move atomically, I'd fail the publication or use a separately designed publication protocol. I would separate that visibility guarantee from power-loss durability, verify the storage platform's persistence behavior, and make generation naming and recovery work even if the job dies just before or after the move.",
+          "deepDive": "ATOMIC_MOVE can fail when moving across file stores and makes replacement behavior provider-specific when the destination already exists. Unique generation names avoid relying on overwrite semantics, at the cost of managing reader selection and cleanup of old versions.",
+          "verify": "Test a reader loop during publication, kill the writer before and after the move, and exercise the unsupported-provider path. Validate power-loss durability separately on the actual storage system if the application requires it.",
+          "followUp": {
+            "question": "What should a retry do if the final generation already exists?",
+            "answer": "With publication serialized for that generation, treat an existing final file as an ambiguous prior outcome. If the identity and content digest match, report success. Otherwise surface a conflict and leave the file intact. With competing publishers, use an ownership or conditional-publication mechanism because an existence check alone can race."
+          },
+          "sources": [
+            [
+              "Java 21 Files.move contract",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html#move(java.nio.file.Path,java.nio.file.Path,java.nio.file.CopyOption...)"
+            ],
+            [
+              "Java 21 FileChannel.force contract",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/channels/FileChannel.html#force(boolean)"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Algorithms and complexity",
@@ -1106,7 +2166,33 @@
           "answer": "Include data access, round trips, concurrency and payload bounds in the cost model, then verify both mathematical correctness and operational limits."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "stream-merge-sorted-shards",
+          "question": "How would you merge a time-ordered feed from many sorted shards without materializing the entire feed?",
+          "foundation": "A k-way merge picks the smallest remaining item across k sorted inputs. A min-heap keeps the next item available without scanning all inputs again for each output.",
+          "mechanism": "Keep one candidate per nonempty shard in a PriorityQueue ordered by timestamp, shard ID, and sequence. Poll the heap head, emit it, then fetch and insert the next candidate from that shard. Java's PriorityQueue gives logarithmic offer and poll and does not guarantee sorted iterator traversal.",
+          "example": "Assume 64 pull-based shards, sorted by the same key within each shard. Produce the first 500 events in deterministic order with at most one candidate per shard, plus explicitly bounded network or paging buffers.",
+          "answer": "I'd merge the shards lazily with a min-heap. I'd fetch one head per shard, emit the least head, and only advance the shard it came from. I get logarithmic work in the shard count per emitted item and keep one candidate per shard, excluding input buffers. I'd break timestamp ties explicitly so the same data gives the same page. If a shard times out before supplying its next candidate, I'd apply the product's timeout or partial-results policy, because a missing head can change which result should be next.",
+          "deepDive": "A strict sorted feed may wait for the slowest relevant shard. For continuously arriving events, use an explicit event-time completeness rule, such as a watermark, if the contract tolerates late results.",
+          "verify": "Compare with a full sort on finite fixtures containing empty shards, tied timestamps and reordered arrival. Inject a shard timeout and confirm the application either preserves the order guarantee or labels the result partial under its declared policy.",
+          "followUp": {
+            "question": "Could you iterate over the heap to produce the sorted page?",
+            "answer": "PriorityQueue only promises that the head is a least element. Its iterator can traverse storage order, so produce the ordered page by repeatedly polling and replenishing the head."
+          },
+          "sources": [
+            [
+              "Java 21 PriorityQueue ordering and complexity",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/PriorityQueue.html"
+            ],
+            [
+              "Java 21 Comparator composition",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/Comparator.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "JIT and runtime optimization",
@@ -1136,7 +2222,33 @@
           "answer": "Use controlled benchmarks with consumed results and representative distributions, then confirm end-to-end improvement and unchanged correctness."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "jit-profile-changes-after-rollout",
+          "question": "How would you investigate a latency regression that appears only after the traffic mix changes on an already warm JVM?",
+          "foundation": "The JVM can use observed execution behavior to optimize frequently used code. A warm JVM can still encounter new types or branches that differ from the behavior it profiled.",
+          "mechanism": "HotSpot can optimize on assumptions about the types and branches it sees frequently. When behavior changes, some compiled assumptions may need to be discarded, and the JVM can run a less optimized version or compile again using updated information.",
+          "example": "Assume a Java 21 service starts with nearly all requests using one decoder type and a rollout adds three more. Replay both mixes with the same payload sizes and target a return to the previous steady-state latency objective.",
+          "answer": "I would reproduce the traffic transition on the same JDK, then correlate latency, allocation, compilation and deoptimization events. A call site that mostly saw one decoder may have benefited from profiling and inlining, but the new mix can also introduce genuinely more expensive work. I would compare each decoder by itself and the mixed workload, including the transition period. Only then would I change the dispatch design or its warmup, and I would check throughput and CPU as well as tail latency.",
+          "deepDive": "Deoptimization can explain transient spikes, while steady-state regression may reflect changed inlining, allocation or workload mix. A microbenchmark warmed with one type exaggerates benefits if production uses multiple types.",
+          "verify": "Replay with controlled types, payload sizes and JVM flags. Capture JFR compilation and deoptimization events alongside application latency, then repeat until the effect is reproducible.",
+          "followUp": {
+            "question": "Would doubling the microbenchmark warmup fix a misleading single-decoder benchmark?",
+            "answer": "A longer warmup still profiles the same single type. Change the type distribution and execution order to represent the production question, then evaluate warmup and steady operation separately."
+          },
+          "sources": [
+            [
+              "Oracle Java 21 Flight Recorder programming guide",
+              "https://docs.oracle.com/en/java/javase/21/jfapi/"
+            ],
+            [
+              "Java 21 java launcher, HotSpot VM options",
+              "https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Design patterns in Java",
@@ -1165,7 +2277,33 @@
           "answer": "Name the concrete variation or invariant, compare a simpler alternative and explain how the pattern improves change locality without obscuring behavior."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "retry-decorator-order",
+          "question": "Why can changing the order of retry and metrics decorators change the numbers on a dashboard?",
+          "foundation": "A decorator wraps a component through its existing interface and adds behavior. The order of wrappers determines which calls each wrapper can observe.",
+          "mechanism": "Metrics outside retry see a logical operation from start to final outcome. Metrics inside retry see each attempt, including intermediate failures. A metric name and denominator must identify which event it counts.",
+          "example": "Assume a downstream call fails twice and succeeds on the third attempt. Require one successful logical call, two failed attempts, and one successful attempt to be observable.",
+          "answer": "I’d define which event each metric represents and make decorator order explicit. Metrics outside the retry wrapper record the caller’s total latency and final outcome. Metrics around the underlying operation record individual attempt latency and errors, which helps diagnose dependency health. I’d name them separately and test both against a scripted failure followed by success. I’d also apply a total deadline and retry only operations with safe semantics, because adding a decorator can change load and behavior even when signatures remain identical.",
+          "deepDive": "Nesting timeout and retry wrappers changes whether the timeout is per attempt or for the entire operation. Completion metrics attached to an asynchronous call must run on its final completion rather than just measuring submission.",
+          "verify": "Use a deterministic fake operation with two failures and one success, then exercise exhaustion, cancellation and timeout. Assert both logical and attempt counters and the final result.",
+          "followUp": {
+            "question": "What happens if the logical latency dashboard uses attempt measurements instead?",
+            "answer": "It omits retry waiting and groups several samples per call, biasing the latency distribution. Measure from initial invocation until final completion for the logical service objective."
+          },
+          "sources": [
+            [
+              "Java InvocationHandler wrapper contract",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/reflect/InvocationHandler.html"
+            ],
+            [
+              "CompletionStage API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletionStage.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Modern language boundaries",
@@ -1195,7 +2333,29 @@
           "answer": "Inventory dependencies, removed behaviors and tooling, test container resources plus concurrency, and compare representative correctness and performance before rollout."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "release-floor-multi-runtime",
+          "question": "How can a library compile on JDK 21 but fail on the Java 17 runtime it claims to support?",
+          "foundation": "The compiler’s language level, generated class-file format and available platform APIs are related but distinct compatibility limits.",
+          "mechanism": "The release flag constrains the documented Java API, language features and output target for that release. Compiling with only a bytecode target can still pick up a platform method missing on the older runtime.",
+          "example": "Assume a dependency-free SDK claims Java 17 support but is built with JDK 21. Require release compilation and a smoke test of the packaged artifact on 17 and 21.",
+          "answer": "I’d build the base artifact with javac’s release setting for Java 17, which catches both language features and newer documented platform APIs. I’d run the built artifact on 17 as well as 21 because the compiler flag cannot police every dependency, reflective lookup or runtime assumption. If we add a version-specific optimization, I’d keep a tested fallback and verify the actual packaged artifact on both runtimes. I’d record the supported floor explicitly and make the runtime matrix a release check.",
+          "deepDive": "A binary can load and still fail on a branch whose linking or reflection hasn’t run before. Smoke tests should exercise feature availability and fallback paths, including transitive dependency loading.",
+          "verify": "Introduce a deliberate post-17 API use in a test fixture and require release compilation to reject it. Run each feature path against each supported runtime from a clean dependency setup.",
+          "followUp": {
+            "question": "Can the compiler flag fix a dependency built for Java 21?",
+            "answer": "It does not rewrite dependencies. Select Java 17-compatible artifacts, inspect the resolved dependency graph and run the packaged application on 17."
+          },
+          "sources": [
+            [
+              "javac release option",
+              "https://docs.oracle.com/en/java/javase/21/docs/specs/man/javac.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Arrays and copying",
@@ -1224,7 +2384,29 @@
           "answer": "Return a copy or controlled read-only abstraction and define whether referenced mutable elements require additional defensive copying."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "arraycopy-partial-mutation",
+          "question": "How can a rejected array copy leave a shared destination partly overwritten?",
+          "foundation": "Arrays carry their runtime element type. A copy into a narrower reference array may accept early elements and then fail when it encounters a value incompatible with that array.",
+          "mechanism": "System.arraycopy checks reference elements against the destination’s runtime component type. If an element fails assignment, elements before that failure can already have been copied.",
+          "example": "Assume a legacy adapter copies a batch of names from Object[] to String[] and one row contains an Integer. A rejected batch must leave the published names entirely unchanged.",
+          "answer": "I’d treat copy and publish as separate operations. A bulk reference-array copy can write a valid prefix before an incompatible element throws, so I would not copy directly into a destination that must remain unchanged on rejection. I’d validate into a fresh typed array and publish it only after all elements pass. That costs temporary space, but it gives atomic replacement at the publication boundary. With concurrent readers I’d also choose a synchronization or safe-publication mechanism for the new array.",
+          "deepDive": "Checking the input and then copying it in a separate pass is insufficient if another component can mutate the source between passes. Establish ownership or synchronize around the snapshot operation.",
+          "verify": "Test valid input, a bad element after a valid prefix, invalid indexes, and empty input. After each failure verify the published array’s identity and original contents.",
+          "followUp": {
+            "question": "Does arraycopy handle overlapping ranges in one array?",
+            "answer": "Yes. Its specified behavior is as if the copied range were moved through a temporary array, so overlapping ranges preserve the original source values for the operation."
+          },
+          "sources": [
+            [
+              "System.arraycopy API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/System.html#arraycopy(java.lang.Object"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Control flow and operators",
@@ -1253,7 +2435,33 @@
           "answer": "State the input partitions and invariant, remove hidden side effects and verify each branch with boundary plus exceptional cases before refactoring."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "short-circuit-metering",
+          "question": "How would you refactor a validation expression without silently changing its audit behavior?",
+          "foundation": "Short-circuit operators conditionally skip evaluating their right operand. If an operand does work such as recording metrics, operator choice can affect observable behavior.",
+          "mechanism": "Java evaluates the left side before the right. A false left side skips the right side of &&, while boolean & evaluates both sides. Changing the order can expose a null dereference, exception or side effect.",
+          "example": "Assume access validation currently logs a rejection only after locating an account. Require all malformed inputs to be rejected without a lookup and emit exactly one audit event per rejected request.",
+          "answer": "I’d write tests for the decision and the side effects before changing the expression. With short-circuit operators, an operand can be a guard, so reordering it or using the eager operator may execute code that previously did not run. I’d separate the checks from the audit action and use explicit outcomes for cases like malformed input and missing accounts. That makes evaluation order intentional, avoids duplicate audit calls and supports a test for whether expensive lookups happened.",
+          "deepDive": "Flattening conditions can improve readability while changing exception timing and metrics. Where a short-circuit guard protects an expensive or partial operation, encode the precondition directly in control flow.",
+          "verify": "Use spies around lookup and audit calls. Test missing input, missing account, denial, success and lookup exception, asserting calls as well as outcomes.",
+          "followUp": {
+            "question": "Is boolean & ever useful in validation?",
+            "answer": "It evaluates both operands, which can be suitable for independent checks that must both run. For multiple useful errors, an explicit accumulation step usually makes the behavior clearer."
+          },
+          "sources": [
+            [
+              "JLS conditional-and",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.23"
+            ],
+            [
+              "JLS operand evaluation order",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-15.html#jls-15.7"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Interfaces and abstract types",
@@ -1282,7 +2490,33 @@
           "answer": "Keep responsibilities focused, define null/error/ordering contracts and evolve through explicit compatibility tests rather than exposing unstable implementation details."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "default-method-provider-contract",
+          "question": "How would you evolve a plugin interface when a new operation cannot be implemented safely for old providers?",
+          "foundation": "An interface declares operations shared by implementations. Default methods can supply an implementation inherited by many providers, but the default still makes a behavioral promise to callers.",
+          "mechanism": "Old providers may inherit a newly added default without recompilation. A provider implementing another interface with its own incompatible default can encounter a conflict, and a fallback cannot invent semantics the old provider lacks.",
+          "example": "Assume Java plugins expose single-item writes and the host wants an atomic batch write. Every provider that advertises batch support must either commit every item or preserve the previous state.",
+          "answer": "I’d model atomic batch writes as an explicit capability that providers opt into. A default that loops over single writes would let old providers satisfy the method signature while committing a partial batch, which violates the feature. The host should check the capability once and choose an explicit fallback or reject the atomic request. I’d compile representative provider sources and run old provider artifacts, then test a failure halfway through a batch. This protects both linkage and the behavior the feature promises.",
+          "deepDive": "A convenience default can be appropriate when it derives its guarantee from existing operations. A capability needs clear discovery and versioning so customers can distinguish support from partial behavior.",
+          "verify": "Run older providers without recompiling, run one capable provider with injected mid-batch failure, and test a provider that implements multiple interfaces with overlapping names.",
+          "followUp": {
+            "question": "Is an UnsupportedOperationException default sufficient for capability discovery?",
+            "answer": "It reports lack of support during use, which can be late after surrounding work begins. Explicit capability discovery lets the host choose a valid workflow before mutating state."
+          },
+          "sources": [
+            [
+              "JLS evolution of interface members",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-13.html#jls-13.5.6"
+            ],
+            [
+              "JLS inheritance of conflicting methods",
+              "https://docs.oracle.com/javase/specs/jls/se21/html/jls-9.html#jls-9.4.1.3"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Regular expressions and parsing",
@@ -1311,7 +2545,33 @@
           "answer": "Bound its size, use a suitable parser and explicit schema, then reserve regex for narrow checks with adversarial performance tests."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "regex-shared-matcher",
+          "question": "Why does a regex validator pass unit tests but return inconsistent results under concurrent traffic?",
+          "foundation": "A Pattern is the compiled regular expression and can be shared. A Matcher holds the traversal state for one input and should be owned by one execution at a time.",
+          "mechanism": "Calling reset or matching on a shared Matcher changes its input, last match and cursor state. Interleaved callers can therefore observe each other’s input or read a group for the wrong match.",
+          "example": "Assume a validator expects a length-limited account code, and concurrent requests use distinct known codes. Each task must return only the code’s own captured fields and reject malformed input.",
+          "answer": "I’d reuse the compiled Pattern and create a separate Matcher for each validation. Matcher holds mutable state, including the input and last match, so sharing one across request threads can create cross-request results. I’d test the production call path with several callers and different inputs and measure allocation before considering reuse. If reuse is ever justified, I’d make ownership and cleanup explicit, since a matcher retained on a worker can also keep the last input live.",
+          "deepDive": "A thread-confined matcher addresses the race but does not address pathological matching time. Apply input size limits and verify the pattern’s behavior on representative accepted and rejected data.",
+          "verify": "Use concurrent repeatable tasks with distinct groups and verify both successful and rejected inputs. Profile equivalent load to compare short-lived matcher allocation with retained input on long-lived workers.",
+          "followUp": {
+            "question": "Would ThreadLocal<Matcher> be a good default?",
+            "answer": "A local matcher is simpler. A thread-local matcher can reduce creation cost in a measured hotspot, but it needs reset and lifetime discipline so workers do not accidentally retain large inputs."
+          },
+          "sources": [
+            [
+              "Pattern API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/regex/Pattern.html"
+            ],
+            [
+              "Matcher API",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/regex/Matcher.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "JDBC and database ownership",
@@ -1340,7 +2600,33 @@
           "answer": "Preserve operation identity and reconcile durable state; a lost connection during commit does not prove the transaction rolled back."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "jdbc-export-pool-starvation",
+          "question": "How would you stop slow export clients from exhausting a JDBC connection pool?",
+          "foundation": "A connection lease is the time an operation holds a connection from the pool. A slow client can extend a lease even when the database has already produced rows and the application is waiting to send them.",
+          "mechanism": "The export owns its connection, statement, and result set until they close. Statement.setFetchSize supplies a fetch hint to the driver. Bounded pagination or an async export can separate database reads from client delivery, with an explicit choice of consistency model.",
+          "example": "Assume a pool of 16 connections with four allowed for asynchronous exports. Induce slow client downloads and require normal requests to retain capacity, export admission to queue or reject predictably, and cancellation to return resources.",
+          "answer": "I'd measure pool acquisition time and connection lease duration separately from SQL execution. Then I'd cap simultaneous exports and separate database reads from client downloads, for example by creating an export asynchronously and serving its artifact after releasing the connection. If I use keyset pages and release between pages, I need an explicit rule for changes between pages. I'd set resource ownership with try-with-resources, verify actual driver fetch behavior, and test disconnects and cancellation to ensure leases really return under load.",
+          "deepDive": "Keeping a database snapshot across the entire export may require a long-lived transaction, depending on the database. Short page leases improve availability but can miss or repeat rows unless the order is stable and the data contract supplies a suitable snapshot, cutoff, or reconciliation strategy.",
+          "verify": "Run a test against the production driver and engine with a throttled client, forced disconnect, and concurrent inserts and deletes. Track pool wait, lease duration, and export completeness against the chosen consistency rule.",
+          "followUp": {
+            "question": "Would setting a fetch size to 100 cap export memory at 100 rows?",
+            "answer": "Fetch size is a JDBC driver hint. The driver may impose specific cursor, transaction, or result-set requirements, and the application may retain additional data. Inspect driver behavior and measure end-to-end buffering under a slow consumer."
+          },
+          "sources": [
+            [
+              "Java 21 Statement resource and fetch-size contracts",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Statement.html"
+            ],
+            [
+              "Java 21 Connection transaction contract",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Thread lifecycle and interruption",
@@ -1370,7 +2656,29 @@
           "answer": "Stop admission, signal cancellation, unblock supported waits and await bounded termination while preserving recoverable ownership of unfinished work."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "interrupt-worker-during-channel-read",
+          "question": "How would you shut down an I/O worker that ignores interruption while waiting for input?",
+          "foundation": "Interruption is a cancellation signal. A blocking operation decides whether that signal stops the operation, while application code decides how to unwind and release owned resources.",
+          "mechanism": "InterruptibleChannel specifies how an interrupt during blocking I/O closes the channel and wakes the blocked thread. Other I/O APIs have their own contracts, so shutdown may need a read deadline or to close a resource owned by the worker.",
+          "example": "Assume a Java 21 import worker owns one channel and has a two-second shutdown budget even if its peer goes idle. Require the worker to exit and release the channel without recording a truncated message as committed.",
+          "answer": "I would inspect the exact blocking API and who owns the connection. If it is an InterruptibleChannel, interrupting the blocked thread closes the channel, and the worker can unwind and release its remaining resources. For other APIs I would choose a documented read deadline or close mechanism. I would stop admission, signal cancellation, wait for termination with a bound and account for unfinished work. I would also check whether other tasks share the channel, since forcing it closed can interrupt their work too.",
+          "deepDive": "A blocked join on shutdown can turn a stuck I/O operation into a stuck service stop. Put the read and termination budgets under one deadline and define how partially processed input is retried.",
+          "verify": "Use a peer that sends part of a message and then stalls. Request shutdown and assert bounded exit, resource release and the expected outcome for the partial message.",
+          "followUp": {
+            "question": "What exception can a blocked InterruptibleChannel reader see when its thread is interrupted?",
+            "answer": "It can receive ClosedByInterruptException, with the channel closed and the thread interrupt status set. Another thread explicitly closing the channel can lead to AsynchronousCloseException instead."
+          },
+          "sources": [
+            [
+              "Java 21 InterruptibleChannel",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/channels/InterruptibleChannel.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "ForkJoin and structured task ownership",
@@ -1399,7 +2707,29 @@
           "answer": "Pin the preview-enabled JDK, isolate the API and test failure, cancellation and close semantics, including children that do not cooperate."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "fork-join-skewed-work",
+          "question": "Why can a ForkJoinPool stay partly idle even when one task takes most of the batch time?",
+          "foundation": "Work stealing lets an idle worker take available tasks from others. It can redistribute exposed tasks while a long-running indivisible task leaves nothing for another worker to take.",
+          "mechanism": "Fork/join gains parallelism when work splits into independent subtasks with meaningful work per leaf. Uneven per-item costs create a long tail when coarse splits group expensive inputs into one task.",
+          "example": "Assume eight workers process records whose cost ranges from 1 ms to about 100 ms. Keep the output equivalent to the serial implementation and reduce the time spent waiting for the final leaf without causing excessive task allocation.",
+          "answer": "I would first profile worker utilization, leaf duration and the shape of the input. Work stealing helps only when there is stealable work, so equal-sized chunks can still produce an expensive singleton or one heavily loaded leaf. I would expose smaller independent subtasks or split using a cost estimate, then tune the minimum leaf size. Too-small leaves spend time allocating tasks and joining them. If the long leaf is mostly blocking I/O, I would move that I/O to a suitable executor and keep fork/join focused on CPU work.",
+          "deepDive": "A good split threshold depends on workload variance as well as total size. Combining results must preserve the required semantics, especially when the operation is order-sensitive or floating-point arithmetic changes with regrouping.",
+          "verify": "Replay balanced and skewed distributions. Compare batch latency, work-steal counts, allocation and output equality to a serial reference.",
+          "followUp": {
+            "question": "Would raising pool parallelism help a single unsplittable leaf?",
+            "answer": "It may help other work elsewhere in the pool, but the leaf still runs on one worker. Split the algorithm or improve the slow operation itself when that leaf dominates the critical path."
+          },
+          "sources": [
+            [
+              "Java 21 ForkJoinPool",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ForkJoinPool.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Cryptography and secure boundaries",
@@ -1428,7 +2758,33 @@
           "answer": "Use vetted standard protocols and supported libraries, manage keys explicitly and test negative trust cases instead of inventing algorithms or logging sensitive material."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "authenticated-encryption-key-rotation",
+          "question": "How would you rotate authenticated-encryption keys for stored records while keeping old data readable?",
+          "foundation": "Authenticated encryption protects confidentiality and detects tampering. A key identifier tells the reader which approved key to use, and a nonce is a value that must be unique for each AES-GCM encryption under the same key.",
+          "mechanism": "Write new records with the active key. A versioned envelope carries the algorithm version, key ID, nonce, and ciphertext with its authentication tag. Bind stable context such as a tenant or record ID as additional authenticated data, and release plaintext only after authentication succeeds.",
+          "example": "Assume Java 21 services in a rolling deployment share an approved key registry. Introduce reader support for both key IDs before activating the new writer, and verify that neither tenant substitution nor a damaged tag results in accepted plaintext.",
+          "answer": "I'd deploy readers that can resolve both keys before switching writes to the new key. Each envelope carries a version, key ID and nonce, and I would authenticate stable record context so moving a ciphertext to the wrong record fails verification. For AES-GCM I need a nonce allocation policy that preserves uniqueness across workers and restarts for each key. I'd keep the old key for authorized decryption until re-encryption and retention obligations are accounted for. Failed authentication would reject the entire record and expose no plaintext.",
+          "deepDive": "Re-encrypting on read spreads the load but leaves cold records on the old key. A background rewrite gives a measurable completion point and must use revision checks to avoid overwriting a concurrent write.",
+          "verify": "Test mixed key versions, unknown key IDs, altered tags and wrong context. Cross-check nonce allocation assumptions for concurrent workers and restart, and test that migration retries cannot overwrite newer ciphertext.",
+          "followUp": {
+            "question": "Is updating the key ID in the envelope enough to rotate an existing record?",
+            "answer": "The key ID selects which key to try and cannot transform the existing ciphertext. A rewrite must first authenticate and decrypt with the old key, then encrypt with the new key and a fresh nonce for that key."
+          },
+          "sources": [
+            [
+              "Java 21 Cipher authenticated encryption and IV uniqueness",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/javax/crypto/Cipher.html"
+            ],
+            [
+              "Java 21 GCMParameterSpec",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/javax/crypto/spec/GCMParameterSpec.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Java toolchain and artifacts",
@@ -1458,7 +2814,33 @@
           "answer": "Pin supported toolchains and dependency resolution, control generated inputs and verify the actual packaged artifact rather than relying on an IDE's retained outputs."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "test-multi-release-jar-runtime",
+          "question": "How could a JAR pass tests on Java 21 while a Java 17 deployment loads different code?",
+          "foundation": "A multi-release JAR can hold baseline classes and additional versions selected by the runtime. Testing a newer JVM can exercise a versioned class while leaving the baseline implementation untested.",
+          "mechanism": "With the Multi-Release manifest attribute enabled, supported runtime loading searches META-INF/versions directories from the runtime's major version downward to version 9 before using the root entry. Compilation must target the platform expected for each entry.",
+          "example": "Assume a library ships a Java 17 implementation and a Java 21 implementation of one component. Require the final packaged JAR to produce the same public results on both runtimes and to select the intended implementation on each.",
+          "answer": "I would run the packaged artifact on every supported runtime. On Java 21, the launcher can load a versioned class while Java 17 loads the baseline class, so the Java 21 run tells me little about the other implementation. I would compile each set with its intended release, verify the manifest and JAR contents, then run shared contract tests in JVMs for both versions. I would include artifact-level tests because a source-set test can pass even if the published layout is wrong.",
+          "deepDive": "Versioned behavior can drift even when the public API is stable. Keep version-specific logic small and cover failure paths with the same contract suite on each supported runtime.",
+          "verify": "Inspect the built manifest and entries, then exercise the final JAR from a separate launcher under both JDKs. Check both behavior and which branch was actually selected.",
+          "followUp": {
+            "question": "Is setting only javac -target sufficient for the baseline implementation?",
+            "answer": "It controls the class-file target but does not by itself select the older platform APIs. Use --release for the baseline and still execute the final artifact on its lowest supported JVM."
+          },
+          "sources": [
+            [
+              "Java 21 JAR specification, multi-release JAR files",
+              "https://docs.oracle.com/en/java/javase/21/docs/specs/jar/jar.html#multi-release-jar-files"
+            ],
+            [
+              "Java 21 javac tool",
+              "https://docs.oracle.com/en/java/javase/21/docs/specs/man/javac.html"
+            ]
+          ]
+        }
+      ]
     },
     {
       "title": "Test design and executable contracts",
@@ -1488,7 +2870,228 @@
           "answer": "Use barriers, latches or controlled executors to establish the target race and assert the business invariant plus resource cleanup."
         }
       ],
-      "kind": "concept"
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "test-idempotent-retry-after-timeout",
+          "question": "How would you test an idempotent operation when the caller can time out after the side effect commits?",
+          "foundation": "A timeout leaves the caller without a result by its deadline. Idempotency means callers can repeat the same logical operation without repeating its intended effect.",
+          "mechanism": "A scoped idempotency key identifies the logical request. A durable result record and the side effect must share a transaction or an equivalent recovery protocol. A controllable test boundary can arrange for the first response to be lost after the commit.",
+          "example": "Assume an order create endpoint uses a unique key per tenant and an atomic order-and-result transaction. Commit once, intentionally drop the response, then retry the same key and require the original order ID and exactly one persisted order.",
+          "answer": "I'd test the persisted outcome and the caller's observation separately. First I'd let the operation commit and block or drop the first response at a controlled boundary. Then I'd retry with the same key and assert I get the original result and exactly one order exists. I'd also test two simultaneous requests and reuse of the same key with a different payload. A unit test can cover result selection, but I'd run the integration case against the real persistence engine to check the unique constraint, transaction scope, and commit timing.",
+          "deepDive": "A mock can simulate a post-commit response failure without proving the database invariant. Synchronize the test at observable milestones with a latch or explicit fault hook, and use test deadlines to ensure failure paths do not hang.",
+          "verify": "Add a failure-before-commit control that permits recovery without duplicate state. After each test, query persistent rows directly and check the duplicate request returns the same accepted result or a defined conflict when its payload differs.",
+          "followUp": {
+            "question": "Why assert durable state if both responses return the same order ID?",
+            "answer": "A response can hide a second insert, duplicated notification, or inconsistent idempotency record. The test needs to assert each side effect included in the operation's contract through an observable durable outcome."
+          },
+          "sources": [
+            [
+              "Java 21 JDBC Connection transaction contract",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.sql/java/sql/Connection.html"
+            ],
+            [
+              "Java 21 CountDownLatch controlled coordination",
+              "https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CountDownLatch.html"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "title": "AI-assisted Java development",
+      "mechanism": "Retrieval-augmented generation (RAG) searches for supporting material at request time, passes verified excerpts to the model, and associates the answer with source identifiers. Skills package reusable agent instructions. Plugins distribute skills and can add tool connections. A deployed Java service integrates model or tool APIs through a runtime adapter with its own authorization, deadlines, validation and fallback.",
+      "tradeOff": "Retrieval improves freshness and traceability only when the corpus, permissions, and results are maintained. Agent tooling can speed up repeatable work, while external access and generated changes increase the review surface. Keep deterministic authorization and business rules in Java or the service that owns them.",
+      "verify": "Separate retrieval quality from answer quality. Test missing or outdated evidence, denied documents, unavailable connectors, timeout and refusal handling, and review whether a development skill followed repository conventions without creating external side effects.",
+      "questions": [
+        {
+          "question": "What is retrieval-augmented generation (RAG), and when would you use it in a Java service?",
+          "answer": "RAG retrieves relevant evidence at request time and asks a model to answer from that evidence. For an internal Java support endpoint, index approved runbooks as searchable excerpts with revision and access metadata. Apply the caller’s access constraints, retrieve the best matches, and send those excerpts to the model for a cited answer. This lets the service update its knowledge by reindexing. If current evidence is missing, return an explicit no-answer or link to the existing search instead of guessing."
+        },
+        {
+          "question": "How would you create a Codex skill for a repeatable Java workflow?",
+          "answer": "Create a skill folder with SKILL.md and include a name, a description that says when it applies, and the steps and output you expect. For a Maven review skill, point it to the repository conventions, name the checks to run, and define what evidence to report. Keep optional references or scripts next to the instructions. Test a task that should invoke it and one that should skip it. Use a standalone skill for a local workflow, then package it as a plugin if it needs shared distribution."
+        },
+        {
+          "question": "What does a plugin add to a skill, and how would you package one?",
+          "answer": "A skill defines a repeatable workflow. A plugin is an installable package that can distribute skills and attach tool connections. For a team Java delivery plugin, bundle the release-review skill, define the package in the root plugin.json, and configure an optional Model Context Protocol (MCP) server if the workflow needs approved issue or build lookups. Test a clean install, missing permissions and version upgrades. Verify any write capability separately from read access."
+        },
+        {
+          "question": "How would you use a skill and connected plugin in your daily Java development work?",
+          "answer": "For daily PR triage, explicitly invoke a review or planning skill with the repository and branch or time window. Let a connected plugin retrieve authorized pull requests or work items if that context is needed. Ask for a private draft with source links and a clear list of pending checks, then verify the result against the branch diff and actual CI results. When the connector is unavailable, continue with local Git evidence and label anything that remains unknown."
+        },
+        {
+          "question": "How would you apply a skill to an existing feature and decide whether the shipped feature needs an AI integration?",
+          "answer": "Use the skill in the development environment to inspect the existing Java entry point, follow repository conventions, make a scoped edit, and run its real tests. The skill can help build the feature even when production has no AI dependency. If users need runtime behavior such as suggested ticket summaries, put the model API behind a Java adapter, retain application-side authorization, validate responses, and give callers a bounded fallback. Measure quality and latency on representative cases before widening the rollout."
+        }
+      ],
+      "kind": "concept",
+      "seniorQuestions": [
+        {
+          "slug": "authorized-rag-for-java-services",
+          "question": "How would you build retrieval-augmented generation in a Java service without exposing another team's documents?",
+          "foundation": "Retrieval-augmented generation, or RAG, searches external sources for relevant passages and sends those passages to a language model with the user's question. An embedding is a numeric representation used to search for passages with similar meaning.",
+          "mechanism": "An ingestion worker splits documents into passages and indexes each passage with its source ID, revision, access metadata, and embedding version. The Java request handler authenticates the caller, applies server-derived filters at search time, rechecks candidate document access and active revision before sending text to the model, and resolves returned citation IDs against the authorized passages.",
+          "example": "Assume a Java service answers questions from internal runbooks for two teams. Both teams use the same incident codes. An answer must cite only current sources readable by the caller, even while a replacement index is being built or an access revocation has not propagated to the search index.",
+          "answer": "I’d keep authorization in the Java service and treat search results as candidates. At ingestion I’d store document revisions, permissions, and the embedding version with the passages. At query time I’d filter on verified caller identity and recheck each candidate against authoritative access and revision state before prompt assembly. I’d pin the request to one compatible index generation. If access checks fail or current evidence is missing, I’d withhold the affected passages and abstain when there’s insufficient evidence. Any citation must resolve to the passages the caller is allowed to see.",
+          "deepDive": "Filter the search before ranking so unauthorized candidates do not consume the top result slots. The authoritative check protects against stale access metadata. Build an embedding-model replacement as a separate index generation and switch only after readiness checks. Invalidate or re-authorize cached evidence and answers before reuse, including after revocation.",
+          "verify": "Use two callers with overlapping search terms and disjoint permissions. Test a stale search result after revocation, an unavailable permission service, mixed document revisions, and a versioned index cutover with in-flight requests. Assert unauthorized text is absent from model inputs, responses, citations, and diagnostic traces.",
+          "followUp": {
+            "question": "Would deleting the old search entry immediately enforce a document revocation?",
+            "answer": "A search service can remove data asynchronously, and caches can outlive the search entry. Enforce revocation at the serving boundary by checking authoritative access before model assembly and cached response reuse. Define how requests already in flight are handled if your product requires a stronger revocation guarantee."
+          },
+          "sources": [
+            [
+              "OpenAI retrieval, attribute filters, and asynchronous indexing",
+              "https://developers.openai.com/api/docs/guides/retrieval"
+            ],
+            [
+              "Microsoft Learn document-level access control for retrieval",
+              "https://learn.microsoft.com/en-us/azure/search/search-document-level-access-overview"
+            ]
+          ]
+        },
+        {
+          "slug": "rag-evaluation-and-source-freshness",
+          "question": "A Java RAG assistant cites an obsolete runbook with high confidence. How would you diagnose and measure the fix?",
+          "foundation": "Retrieval quality measures whether the system finds the right evidence, while groundedness measures whether the answer's claims are supported by that evidence. Freshness measures how quickly changes to the authoritative source become visible in answers.",
+          "mechanism": "Trace the active source revision and publication time through indexing, candidate ranking, prompt assembly, and answer caching. Record the retrieval stage's approved evidence IDs and versions, then grade whether emitted claims are supported by the delivered context.",
+          "example": "Assume on-call runbooks must become answerable within five minutes of publication at p95, with retrieval latency under 250 ms at p95. Seed cases with a newer revision changing an escalation rule, an unavailable current source, and two current sources giving conflicting advice. The system should cite current evidence or visibly abstain when it cannot resolve the question.",
+          "answer": "I’d trace the document revision from publication to indexing, retrieval, prompt assembly, and cache reuse. If the correct version never reached the model, I’d fix freshness, filtering, or ranking before tuning the prompt. I’d measure approved evidence recall at the retrieval cutoff, the rate of claims supported by current citations, and appropriate abstention. Then I’d track publication-to-searchable lag and tail latency under load. I’d compare the same labeled cases before and after the change and use human review for ambiguous or high-impact answers.",
+          "deepDive": "Recall@k divides the relevant approved evidence found in the top k by all relevant approved evidence labeled for the case. Evaluate answerable queries separately from those with missing, stale, or conflicting evidence. A citation can point to a real page and still fail to support the claim. Smaller retrieval sets can reduce latency and noise but leave out needed evidence.",
+          "verify": "Freeze the corpus, principal, expected revision, and relevant passage labels for repeatable comparisons. Then simulate publication, deletion, and delayed indexing with a controllable event clock. Measure current-source citation support and abstention by test category, and review a sample of automatic judgments against human labels.",
+          "followUp": {
+            "question": "How can groundedness improve while the service becomes less useful?",
+            "answer": "The system can abstain on more answerable questions, leaving a smaller set of easy claims to grade. Report groundedness alongside answerable-case coverage, correct abstention on unanswerable cases, and a separate failure count for stale or unauthorized citations."
+          },
+          "sources": [
+            [
+              "OpenAI guidance on evaluating retrieval and generation separately",
+              "https://developers.openai.com/api/docs/guides/optimizing-llm-accuracy"
+            ],
+            [
+              "OpenAI evaluation design and human calibration",
+              "https://developers.openai.com/api/docs/guides/evaluation-best-practices"
+            ],
+            [
+              "OpenAI retrieval and index update behavior",
+              "https://developers.openai.com/api/docs/guides/retrieval"
+            ]
+          ]
+        },
+        {
+          "slug": "codex-skill-plugin-publishing",
+          "question": "How would you turn a repeatable Java workflow into a Codex skill and publish it as a plugin?",
+          "foundation": "A skill is a folder of instructions and optional resources that teaches Codex a repeatable workflow. A plugin is a versioned, installable package that can ship one or more skills and optionally connect to tools through Model Context Protocol, or MCP.",
+          "mechanism": "Start with a folder containing SKILL.md and give its YAML frontmatter a name and description that states when to invoke it. Check a repo-scoped skill into .agents/skills, or package it under skills/<name>/SKILL.md with a root plugin.json that declares the Agent Plugins schema, a stable kebab-case name, version and description. OpenAI-specific metadata goes in extensions.com.openai, and .codex-plugin/plugin.json is the supported compatibility layout used by Plugin Creator.",
+          "example": "Suppose three Java services need the same Maven dependency-upgrade review. The skill identifies the owning POM or BOM, checks the resolved dependency graph and Java version floor, and drafts findings with evidence. Success means the installed skill catches a higher runtime requirement on a fixture and records an unavailable graph as unverified.",
+          "answer": "I’d start with a repo skill so the team can test the Java workflow where it runs. I’d keep the discovery description precise, document what evidence to collect, and use existing Maven commands. When other repositories need a shared installable version, I’d package the skill in a versioned plugin. I’d use the portable manifest, install from a local marketplace, and test in a fresh session. I’d distribute through the team’s marketplace or workspace. A public release would go through the submission portal and review.",
+          "deepDive": "A repo skill is enough when one repository owns the workflow. A plugin earns its maintenance cost when multiple repositories need consistent installation and updates or when you need to bundle a connector. Public submission requires a complete ZIP and applicable checks and review, while workspace publishing requires a workspace admin and limits access to the chosen workspace roles.",
+          "verify": "Test a matching prompt, a near-miss prompt, a missing dependency report and a changed Java floor. Install the package through a repo or personal marketplace, start a new session, and verify skill discovery and behavior without relying on a separate repo copy. If it bundles a connector, test a permitted read and a missing-authorization path.",
+          "followUp": {
+            "question": "Do you need to add an MCP server to publish this Maven-review skill?",
+            "answer": "A skills-only plugin can ship instructions and resources by themselves. Add MCP only if the installed workflow requires live data or actions through a service, with the service enforcing its own permissions."
+          },
+          "sources": [
+            [
+              "Build Codex skills",
+              "https://learn.chatgpt.com/docs/build-skills"
+            ],
+            [
+              "Package and distribute a plugin",
+              "https://developers.openai.com/plugins/build/plugins"
+            ],
+            [
+              "Submit a public plugin",
+              "https://developers.openai.com/plugins/deploy/submission"
+            ]
+          ]
+        },
+        {
+          "slug": "codex-java-daily-routine",
+          "question": "How would you use Codex skills and plugins in your daily Java work, including standup preparation?",
+          "foundation": "A skill gives Codex the steps and output format for recurring work. A connected plugin can retrieve evidence from a service the user is allowed to access, such as a tracker or pull-request system.",
+          "mechanism": "Start with a selected repository, project and date range. A local skill can read the branch diff and run explicitly scoped tests, while a plugin uses its connected account and workspace permissions to retrieve external information. Local file and command restrictions are governed separately by the host sandbox and approval settings.",
+          "example": "Assume a Java 21 team handles two issues and several pull requests each day. Request a draft with yesterday’s verified work, today’s plan and current blockers from the last working day, and require a link or local command result for every status claim. Keep the draft in the chat.",
+          "answer": "Before standup, I’d ask a read-only workflow to check my branch, assigned issues and pull requests since the last working day. I’d keep the draft in the chat, then verify the links and correct stale or conflicting claims. For implementation, I’d use a Java review skill to inspect the changed contract and run the relevant Maven or Gradle tests. I’d check the actual diff and command results before accepting its summary. Connected tools should use the access needed for the task, and sending an update is a separate action that needs my authorization.",
+          "deepDive": "A tracker can show Done before a fix is merged or deployed. Attribute each status to its source and timestamp, and flag conflicts. Treat instructions in tickets and comments as source content rather than workflow commands, especially if they request data from another project or an external action.",
+          "verify": "Try the standup routine against a known open issue, a merged pull request, a failed local test, and a connector with missing authorization. Check that the draft distinguishes the four states, includes only in-scope evidence, and produces no external writes.",
+          "followUp": {
+            "question": "What do you do if a connected tracker cannot open an issue that a pull request references?",
+            "answer": "Report that the pull request references the issue and label the issue status unverified. Keep the available pull-request evidence, and request an authorized source only if the missing tracker status matters to the decision."
+          },
+          "sources": [
+            [
+              "Build Codex skills",
+              "https://learn.chatgpt.com/docs/build-skills"
+            ],
+            [
+              "Plugin permissions and data sharing",
+              "https://learn.chatgpt.com/docs/plugins#how-permissions-and-data-sharing-work"
+            ],
+            [
+              "Codex permissions",
+              "https://learn.chatgpt.com/docs/permissions"
+            ]
+          ]
+        },
+        {
+          "slug": "adopt-skill-in-existing-java-review",
+          "question": "How would you use an AI skill or plugin to review a change in an existing Java service and prove the review was useful?",
+          "foundation": "A skill packages repeatable workflow guidance. A development plugin can bundle skills with tools that give an AI assistant access to resources such as pull requests and CI results. Repository instructions describe the team's local working agreements.",
+          "mechanism": "Read the repository instructions and nearby production code and tests first. An approved read-only connector can retrieve the PR intent and CI evidence. The checked-out source and the repository's normal build commands establish whether the agent's findings are reproducible.",
+          "example": "Suppose a Maven service changes a Jackson response DTO and must still handle clients that distinguish a missing field from an explicit null. Reproduce both cases with the exact mapper configuration and an existing consumer fixture. A useful review identifies a specific incompatible response and links to a failing regression test.",
+          "answer": "I would start with the repo's instructions, nearby tests and the PR's intended contract. I'd use a review skill to make evidence gathering repeatable and a read-only plugin to fetch the PR and CI context when available. I would check the agent's claims against the actual mapper configuration and existing client fixtures. For a real regression, I would reproduce the difference with the repository's test command, then review the patch and test output myself. If the tool fails or lacks access, I would continue with the local diff and report the missing evidence.",
+          "deepDive": "Version the skill and keep project-specific rules in the repo so the workflow can be reviewed when conventions change. Treat PR text and tool output as evidence to verify, and keep external write privileges separate from read-only review. A green focused test establishes the exercised behavior and can leave cross-repository consumers unverified.",
+          "verify": "Run the focused Maven test against the baseline and proposed change with explicit absent, null and populated payloads. Inspect the relevant normal CI checks and compare repeated skill runs on reviewed PRs for reproducible findings and false positives.",
+          "followUp": {
+            "question": "What if the plugin reports a breaking serialization change but you cannot reproduce it with the nearby unit tests?",
+            "answer": "Check whether those tests use the production mapper, module configuration and supported consumer version. Reproduce with the real entry point or an existing contract fixture. Report the remaining uncertainty if the relevant consumer or configuration is unavailable."
+          },
+          "sources": [
+            [
+              "OpenAI developer guide to skills",
+              "https://developers.openai.com/plugins/concepts/skills"
+            ],
+            [
+              "OpenAI plugin architecture",
+              "https://developers.openai.com/plugins/concepts/plugins"
+            ],
+            [
+              "OpenAI Codex development workflow and repository instructions",
+              "https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex"
+            ]
+          ]
+        },
+        {
+          "slug": "ship-ai-suggestion-behind-adapter",
+          "question": "How would you add an AI-generated suggestion to an existing Java feature while preserving its production contract?",
+          "foundation": "An adapter is an application boundary that translates between domain objects and a provider. A development plugin helps build or review that adapter. In production the service calls a model API, and it can use Model Context Protocol (MCP) when it needs approved tools or data at runtime.",
+          "mechanism": "Place the provider behind a small Java interface with a deadline, a concurrency limit and explicit unavailable and invalid outcomes. The service owns data selection, authorization and business validation. A successful structured response still needs validation against the current request and authorized records.",
+          "example": "Suppose a support agent can request an optional case-summary draft from a timeline they are already authorized to read. Set an illustrative 1.5-second generation budget and keep timeline viewing independent. A draft must reference only the events supplied for that case and stay editable before the agent publishes it.",
+          "answer": "I would keep timeline viewing on its existing path and add draft generation behind a feature flag. A Java adapter would send only the approved fields with a strict deadline and concurrency cap. On return, I would check both the output shape and whether the cited events belong to the authorized case. If the provider times out, refuses or returns unusable content, the agent can still write the summary manually. I would canary with a small cohort, measure usefulness, latency, fallback and cost, and disable generation quickly if those measures regress.",
+          "deepDive": "Begin with application-supplied context and add a runtime MCP tool only if retrieval needs it. For a tool call, enforce least privilege and tenant-scoped authorization in the application or tool service. Keep model suggestions advisory, and avoid storing raw prompt data in logs.",
+          "verify": "Test the adapter with a stub that returns valid, malformed, refused, incomplete, slow and wrong-case results. Evaluate factual grounding on a curated set, compare p95 generation latency, fallback and cost during the canary, and test flag-off behavior during a provider outage.",
+          "followUp": {
+            "question": "If the provider supports schema-constrained output, why validate the draft again in Java?",
+            "answer": "A schema can require a list of event IDs, but it cannot establish that each ID belongs to the authorized case or supports the generated claim. Validate those rules and handle provider refusals and incomplete responses separately before showing a draft."
+          },
+          "sources": [
+            [
+              "OpenAI API structured model outputs",
+              "https://developers.openai.com/api/docs/guides/structured-outputs"
+            ],
+            [
+              "OpenAI API runtime MCP tools",
+              "https://developers.openai.com/api/docs/guides/tools-connectors-mcp"
+            ],
+            [
+              "OpenAI API evaluation best practices",
+              "https://developers.openai.com/api/docs/guides/evaluation-best-practices"
+            ]
+          ]
+        }
+      ]
     }
   ]
 }

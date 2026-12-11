@@ -59,5 +59,6 @@ export default function JavaIndexerCapstone() {
     <h2>Scope and experienced extension</h2>
     <p>The indexed root is a trusted, stable local directory. The indexer handles up to 1,000 text files, 1 MiB per file and 100,000 document-term postings. It assumes one writer and a filesystem that supports atomic replacement. The checksum detects accidental damage. Power-loss durability and live consistency while files change need additional design.</p>
     <p>Extend the indexer with incremental updates or a larger bounded workload. For updates, design a persistent record of each document’s old terms and a policy for deleted files. For performance, compare one and four workers, inspect allocation or waiting in JFR, and report any trade-off on the same machine and input.</p>
+    <p><Link href="/tech-blogs/java-rag-codex-lab">Extend this File Indexer with a Java RAG feature and a Codex review plugin</Link></p>
   </ReaderLayout>;
 }
